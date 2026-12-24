@@ -18,7 +18,7 @@ Expect `2058` from Pore Volume. This path exercises the [Rattle launch checks](r
 
 ## Ideas for a small patch
 
-- Add a 1,025-byte GPU request to [the protocol tests](tests/test_launch.py). Expect exit code 66 without running a CUDA job.
+- Add a case to the [selection tests](tests/test_runtime_frame.py) with two mode names that differ only in their final byte. Check that both return the correct row ID.
 - Check keyboard navigation in the [app library](browser/library.py) and improve a missing focus cue.
 - Follow [the local link walkthrough](docs/packages.md#try-local-links) from a clean checkout and clarify a confusing step.
 

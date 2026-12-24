@@ -4,20 +4,21 @@ Prefer Rattle for platform decisions. Move one decision at a time and keep shipp
 
 ## Starting point
 
-On Linux x86-64, the [Rattle runtime](runtime/src/main.rt) checks protocol, grants and input length. [Stage 0](scripts/build.sh) uses `--unproved`. There is no formal verification or OS sandbox.
+On Linux x86-64, the [Rattle runtime](runtime/src/main.rt) selects the module and checks protocol, grants and input length. [Stage 0](scripts/build.sh) uses `--unproved`. There is no formal verification or OS sandbox.
 
-The [Python host](host/launcher.py) selects and starts processes. [GTK and WebKit](browser/window.py) display JavaScript apps. [Pressure Lab](examples/pressure-lab/README.md) compares a Web Worker with C++/OpenMP and CUDA. [Signed packages](docs/packages.md) support trusted local apps and a loopback link demo only.
+The [Python host](host/launcher.py) verifies the package and starts the approved process. [GTK and WebKit](browser/window.py) display JavaScript apps. [Pressure Lab](examples/pressure-lab/README.md) compares a Web Worker with C++/OpenMP and CUDA. [Signed packages](docs/packages.md) support trusted local apps and a loopback link demo only.
 
-## Next platform steps
+## Launch decisions in Rattle
 
-- [ ] Extend the [launch test table](tests/test_launch.py) across both protocols, missing or mismatched CPU/GPU grants, malformed headers and payloads of 0, 1, 1,024 and 1,025 bytes. Assert the expected status and zero app starts on denial.
-- [ ] Specify a versioned request. The page supplies mode and input only. Python supplies normalized modes, variant IDs and requirements from a verified manifest, the detected target, adapter availability, grants and limits. Include examples for unsupported targets and missing variants.
-- [ ] Have Rattle return approval with one exact variant ID or a denial reason. Python resolves only that ID in the same verified package and launches with the checked input. Reject invalid replies. Never accept commands or paths from a page.
-- [ ] Compare Python and Rattle decisions on the same fixtures without launching twice. Resolve differences, then remove duplicate Python policy while retaining package verification and OS adapters.
+- [x] Capture allowed and denied requests for both app protocols, including grant mismatches and size boundaries. [Baseline tests](tests/test_module_choice.py)
+- [x] Specify the [bounded selection frame](docs/runtime.md#selection-frame-3) and test malformed requests, missing builds and unsupported adapters. [Wire tests](tests/test_runtime_frame.py)
+- [x] Return a single variant ID or denial reason from [Rattle](runtime/src/selection.rt). The [host](host/selection.py) keeps paths private and rejects invalid replies.
+- [x] Compare the old and new selectors before removing Python selection. All 128 comparisons agreed. Keep the [same behavior tests](tests/test_module_choice.py) for future changes.
 
 ## First user priority: storage and permissions
 
 - [ ] Show package, saved data and cache sizes separately per app, alongside limits and grants. Clearing cache preserves saves. Revoking CPU or GPU blocks the next matching launch.
+- [ ] Test a permissions flow alongside the current toolbar design. Explain CPU and GPU needs at install time. Ask on first use, with one comparison prompt and separate choices for each capability. Try one-time and session grants, keep Web available after denial, manage grants on the app card and ask again after a package change.
 - [ ] Add app-scoped storage APIs. Reject writes over quota without damaging the previous save. Label which limits apply only to API calls.
 - [ ] Save a Pressure Lab scenario. After a browser restart, restore grid, steps and well pressures with native grants off. Export and import only through user-selected files. Invalid imports leave the current scenario intact.
 - [ ] Preview removal sizes and keep saved data by default. Test cancellation, explicit deletion and recovery after reinstall by the same publisher. Never restore permissions.

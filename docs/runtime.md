@@ -19,13 +19,43 @@ To check the active interpreter and bindings after setup:
 
 ## Launch protocol
 
-1. The browser resolves a `strata://` ID to a verified installed package or a bundled example from `registry.toml`. Only these local pages receive a message handler. The native library handles installation and removal. The host rejects external navigation and derives the app identity and grants from the active tab. The page can supply input and a declared mode, never an executable or grant.
-2. `host/launcher.py` looks up the exact platform and binary in `app.toml`. The host requires a platform adapter and never falls back to a different OS. WSL 2 reports Linux. Tests simulate macOS and Windows selection and refusal.
-3. The host sends three header bytes and the original payload to the Rattle process. The header contains a protocol version, one requested capability, and its actual grant or zero. Version 1 accepts CPU (1). Version 2 supports CPU (1) or GPU (2) per manifest mode. Rattle requires an exact grant and 1–1024 payload bytes. Exit codes are 0 for approval, 64 for invalid input, 65 for denial, 66 for oversize and 74 for I/O error.
-4. On approval the host runs the selected executable from the verified package or bundled build with the original input and no shell. Runtime and v1 executables have a five-second timeout. Version 2 has a 120-second timeout and streams JSON events on stderr, with a binary result on stdout. The UI receives that result as base64. Errors are reported without substituting another solver.
+1. A registered page can request a mode and input. The browser binds the request to the current app and tab. Only the native toolbar grants CPU and GPU access.
+2. The [host](../host/launcher.py) obtains the actual target and checks for a local runtime adapter. It reads a trusted bundled manifest or locks and rechecks the signed package, including its identity, file inventory and platform compatibility. WSL 2 reports Linux.
+3. The [encoder](../host/selection.py) keeps a private list of file references and sends **all** declared variants to [Rattle](../runtime/src/selection.rt). Rattle matches the exact mode and platform, checks file availability, permission and payload, then returns one row ID or a reason for denial.
+4. Only a successful, well-formed reply can start a process. The host resolves the ID against the same list, rejects foreign or unavailable files and passes the checked bytes without a shell. Installed apps run from a private temporary file under the package lock. The runtime and bundled apps have five-second timeouts. Packaged jobs have a 120-second timeout and stream progress events.
+
+### Selection frame 3
+
+This private host-to-runtime format is independent of the package format and app protocol. Each invocation handles one request. Fields are unsigned bytes unless specified otherwise.
+
+| In order | Encoding |
+| --- | --- |
+| Header | Frame version `3`, app protocol, target, adapter mask, grant mask, row count (1-64) |
+| Requested mode | Length followed by 0-63 ASCII bytes |
+| Each variant | Mode in the same format, target, required capability, file present (0 or 1) |
+| Payload | Little-endian 16-bit length, exactly that many bytes, then EOF |
+
+- Target bits are Linux x86-64 (1), Windows x86-64 (2), macOS arm64 (4) and macOS x86-64 (8). Each target is one bit. Only Linux has a working adapter. The host cannot invoke a missing adapter. Simulated masks in tests exercise policy only.
+- App protocol 1 uses an unnamed CPU mode. Protocol 2 names match `[a-z][a-z0-9-]{0,62}`. Each row requires CPU (1) or GPU (2). Independent grants can combine to 3. A grant for one capability cannot substitute for the other.
+- The catalog contains no filenames or commands. Its order fixes the one-based IDs for this request. The payload limit is 1-1,024 bytes. The host sends at most 1,025 bytes so an oversized request is rejected. Approved payloads are never truncated.
+- Exit 0 must return exactly `[3, row_id]` on stdout. For example, given a Windows CPU row followed by a Linux CPU row for the requested mode, Linux with CPU access returns `[3, 2]`. With only the Windows row it returns status 69. Requesting Windows with only the Linux adapter returns 70.
+
+| Exit | Reason |
+| --- | --- |
+| 64 | Malformed request, invalid app protocol or empty input |
+| 65 / 67 | CPU / GPU permission denied |
+| 66 | Input too long |
+| 68 / 69 | Unknown mode / no variant for this target |
+| 70 / 71 | No runtime adapter / missing executable |
+| 72 / 73 | Invalid target / ambiguous match |
+| 74 | Runtime I/O failure |
+
+Older running hosts still send a three-byte header (app protocol 1 or 2, requested capability, individual grant) and payload. [The compatibility reader](../runtime/src/main.rt) returns status only, including 65 for either denied capability. New hosts always send frame 3 and never retry a refusal with the older format. Existing packages need no rebuild. Restart an older host to use the new selection policy.
+
+See the [wire tests](../tests/test_runtime_frame.py) and [host behavior tests](../tests/test_module_choice.py).
 
 ## Lifetime and isolation
 
 The browser window retains the latest v2 job per app in memory and accepts one active v2 job at a time. Closing a tab destroys its WebKit view and resets grants for future launches. A running native job keeps its original authorization. Reopening retrieves the same ID, inputs, progress and result. In a comparison only the currently executing native job survives tab closure. The tab owns the Web Worker and remaining comparison queue. Closing the whole window discards the session, and Python may wait for an already running subprocess to finish. There is no durable job store.
 
-The executable and local app files must be trusted. This is a launch policy, with no OS sandbox, syscall restrictions, resource quotas or device isolation. A GPU grant authorizes a CUDA helper that also runs host code. Direct execution outside Strata bypasses the gate. Downloaded packages and untrusted pages are unsupported.
+The executable and local app files must be trusted. This is a launch policy, with no OS sandbox, syscall restrictions, resource quotas or device isolation. A GPU grant authorizes a CUDA helper that also runs host code. Direct execution outside Strata bypasses the gate. Only trusted local files and the [loopback demo](packages.md#try-local-links) are supported.
