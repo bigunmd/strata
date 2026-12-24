@@ -1,29 +1,22 @@
 # Strata
 
-Strata Browser opens trusted local apps in a single WebKitGTK tab. Strata Runtime checks each launch in Rattle. A host adapter runs the selected native app in a separate process.
-
-## Run in Linux or WSL 2
+Strata Browser opens trusted local apps in WebKitGTK. Strata Runtime checks native launches in Rattle. [Pressure Lab](examples/pressure-lab/README.md) compares a Web Worker, single-threaded CPU, parallel CPU and CUDA on one pressure field.
 
 ```sh
 cd ~/github/strata
-make setup          # first build only
-make browser        # open strata://pore-volume
-make demo           # CLI example, prints 2058
-make test           # native programs and platform selection
-make test-browser   # GUI smoke test in Xvfb
+make setup          # first time, includes uv and AnTT
+make browser        # strata://pressure-lab
+make test           # runtime, native solvers and sample apps
+make test-browser   # WebKit and tab lifecycle in Xvfb
 ```
 
-Enable **CPU access** in the toolbar and select **Calculate volume**. The [sample app](examples/pore-volume/README.md) owns its UI, input format, limits and calculation.
+Web runs without grants. Enable **Native CPU** and **Native GPU**, then **Compare available modes**. Close the tab during a native run and select **Reopen Pressure Lab** to resume viewing it. Find [Pore Volume](examples/pore-volume/README.md) under **Local apps**.
 
 | Target | Status |
 | --- | --- |
-| `linux-x86_64` | Tested in Ubuntu 24.04 on WSL 2 with WSLg |
-| `windows-x86_64` | Target selection only |
-| `macos-aarch64` | Target selection only |
-| `macos-x86_64` | Target selection only |
+| `linux-x86_64` | Tested on Ubuntu 24.04, WSL 2 and WSLg |
+| `windows-x86_64`, `macos-aarch64`, `macos-x86_64` | Selection only |
 
-[Anthropic Rattle](https://github.com/anthropics/rattle) currently targets x86-64 Linux. This prototype uses stage 0 without program proofs. No sandbox, downloads or GPU execution. See [setup and launch protocol](docs/runtime.md).
+[Setup and limits](docs/runtime.md) · [Contributing](AGENTS.md) · [MIT License](LICENSE)
 
-Use Conventional Branch and Conventional Commits without co-authors. See [AGENTS.md](AGENTS.md).
-
-[MIT License](LICENSE)
+Trusted code only. Rattle stage 0 runs without program proofs. The launch gate provides no OS sandbox.

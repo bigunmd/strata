@@ -1,0 +1,37 @@
+# Pressure Lab
+
+Open `strata://pressure-lab` with `make browser`. The initial simulation runs in a JavaScript Web Worker with no native grants. Adjust either well, the grid or the step count. Run one row or enable **Native CPU** and **Native GPU** in the trusted toolbar and choose **Compare available modes**. Each comparison runs sequentially, starting with Web. Changing an input clears measurements.
+
+Hover over the map for pressure in bar. The timeline replays sixteen measured snapshots. The initial frame is illustrative. Intermediate images are quantized to 160 × 80, the final field uses every computed cell. Playback does not delay the solver.
+
+To test reattachment, select 1024 × 512 and 16,384 steps, start **CPU · 1 thread**, and close the tab with **×** while it runs. The browser shows the job ID and progress. Click **Reopen Pressure Lab**. The job continues without another launch, even though the switches reset. Restored jobs show host time marked with an asterisk and no speed ratio. The window must stay open.
+
+## Model
+
+Each cell starts at 250 bar. The outer boundary is held at 250 bar. Two circular wells have fixed user-selected pressures, centered at 11/32 and 21/32 of the width, at mid-height. The well radius is 1/32 of the width. Every free cell updates from the previous field using the explicit diffusion stencil below.
+
+```text
+next = 0.5 * center + 0.125 * ((north + south) + (west + east))
+```
+
+The nonnegative weights sum to one. Each step is a convex combination of existing pressures. This is a dimensionless educational model without geological calibration. Changing the grid changes the cell spacing, so compare only identical inputs. The plot fits the available screen area.
+
+## Measurement
+
+- **Elapsed** runs from dispatch to the complete float32 field in JavaScript. It includes worker or process startup, Rattle admission for native runs, progress transport and final result decoding. CUDA also includes driver setup, PTX compilation or cache lookup, host-to-device initialization, sixteen device-to-host field copies and synchronization. Presentation and subsequent replay are outside the timing.
+- **Steps/s** divides the number of whole-grid updates by elapsed seconds. **UI gap** measures the longest observed interval between animation frames during the run, including the last delivery. This measures responsiveness of the page, not input latency. Hidden or restored runs lack a reliable gap.
+- **Max Δ bar** compares every final cell against the Web result for the same inputs. All solvers use binary32, the same sum order and exact power-of-two weights. The 0.001 bar acceptance threshold allows about 33 float32 spacings near 400 bar and is far below the 5 bar control increment. A separate test compares a small asymmetric case to a double-precision implementation. Ratios are Web elapsed divided by mode elapsed and appear only for matching fields.
+- Parallel CPU uses up to 12 threads by default to leave scheduling room for the UI. Set `OMP_NUM_THREADS` before launching to override this up to the processor count. The CUDA helper uses the first visible NVIDIA device. Driver errors appear in the page. There is no CPU fallback in GPU mode.
+
+## Local observations
+
+Three consecutive comparisons in WSLg on an Intel Core i5-14600KF and GeForce RTX 4080 SUPER, with CPython 3.15.3 and WebKitGTK 2.52.6. The grid was 384 × 192, with 8,192 steps and wells at 380 and 120 bar. The table gives median values per column. All three native fields matched Web exactly in all runs.
+
+| Mode | Elapsed, ms | Steps/s | Longest UI gap, ms | Web time / mode time |
+| --- | ---: | ---: | ---: | ---: |
+| Web Worker | 1573 | 5208 | 44 | 1.00 |
+| CPU, 1 thread | 459 | 17847 | 38 | 3.43 |
+| CPU, 12 threads | 120 | 68267 | 59 | 12.89 |
+| CUDA | 298 | 27490 | 61 | 5.32 |
+
+These results include transfer overhead and vary with workload, caching, scheduling and display. They do not imply that GPU or parallel execution always wins.
