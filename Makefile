@@ -1,3 +1,4 @@
+PY := .toolchain/uv-dist/bin/uv run --locked --offline python
 BIN := build/linux-x86_64
 COMMON := $(wildcard platform/linux-x86_64/src/*.rt) scripts/build.sh scripts/setup.sh
 RUNTIME := $(BIN)/strata-runtime
@@ -6,10 +7,15 @@ ECHO := $(BIN)/echo
 
 # Upstream stage 0 shares generated mounts and the AnTT cache.
 .NOTPARALLEL:
-.PHONY: all setup runtime pore-volume echo demo test
+.PHONY: all python-env setup runtime pore-volume echo demo test
 all: runtime pore-volume pressure
-setup:
+setup: python-env
 	bash scripts/setup.sh
+
+python-env: .venv/.strata-ready
+.venv/.strata-ready: pyproject.toml uv.lock .python-version scripts/python.sh
+	bash scripts/python.sh
+	touch $@
 
 runtime: $(RUNTIME)
 pore-volume: $(EXAMPLE)
@@ -21,18 +27,18 @@ $(EXAMPLE): $(wildcard examples/pore-volume/src/*.rt) $(COMMON)
 $(ECHO): $(wildcard tests/echo/src/*.rt) $(COMMON)
 	bash scripts/build.sh tests/echo echo
 
-demo: all
-	@printf '4 3\n' | python3 -m host pore-volume --allow-cpu
+demo: all python-env
+	@printf '4 3\n' | $(PY) -m host pore-volume --allow-cpu
 
-test: all echo
+test: all echo python-env
 	bash examples/pore-volume/tests/run.sh $(EXAMPLE)
-	python3 -m unittest discover -s tests -v
+	$(PY) -m unittest discover -s tests -v
 
 .PHONY: browser test-browser
-browser: all
-	/usr/bin/python3 -m browser
+browser: all python-env
+	$(PY) -m browser
 
-test-browser: all
-	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a /usr/bin/python3 -m unittest tests.browser_smoke -v
+test-browser: all python-env
+	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W default::DeprecationWarning:gi.events -m unittest tests.browser_smoke -v
 
 include examples/pressure-lab/native.mk
