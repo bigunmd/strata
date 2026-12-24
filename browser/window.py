@@ -6,19 +6,23 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import Gdk, GLib, Gtk, WebKit2
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, WebKit2
 
 from host import storage
 from host.jobs import Jobs
 from host.packages import Store
 from .library import Library, STYLE
-from host.launcher import LaunchError, REGISTRY, launch, package
+from host.launcher import LaunchError, REGISTRY, ROOT, launch, package
 
 
 class Browser(Gtk.Window):
     def __init__(self, store=None):
         super().__init__(title="Strata Browser")
+        icon = str(ROOT / "assets/strata.svg")
+        self.set_icon_list([GdkPixbuf.Pixbuf.new_from_file_at_scale(icon, n, n, True)
+                            for n in (16, 24, 32, 48, 64, 128, 256)])
         self.set_default_size(1220, 900)
         self.set_size_request(750, 600)
         self.store = store or Store()
@@ -32,7 +36,7 @@ class Browser(Gtk.Window):
         style = Gtk.CssProvider()
         style.load_from_data(b"""
             #tabs {background: #dbe5eb; padding: 8px 14px 0;}
-            #brand {color: #1c394b; font-weight: bold; padding: 0 14px 6px 4px;}
+            #brand {padding: 0 10px 7px 2px;}
             #tab {background: white; color: #1c394b; border-radius: 10px 10px 0 0;
                   padding: 10px 28px; font-weight: bold;}
             #toolbar {background: white; padding: 8px 16px; color: #254153;}
@@ -47,7 +51,11 @@ class Browser(Gtk.Window):
         self.add(self.layout)
         tabs = Gtk.Box(name="tabs", spacing=6)
         self.tab = Gtk.Label(name="tab")
-        tabs.add(Gtk.Label(label="Strata", name="brand"))
+        self.brand = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(icon, 28, 28, True))
+        self.brand.set_name("brand")
+        self.brand.set_tooltip_text("Strata Browser")
+        self.brand.get_accessible().set_name("Strata Browser")
+        tabs.add(self.brand)
         tabs.add(self.tab)
         self.close_tab = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
         self.close_tab.set_relief(Gtk.ReliefStyle.NONE)

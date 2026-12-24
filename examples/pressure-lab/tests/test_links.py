@@ -36,7 +36,10 @@ class LinkTests(unittest.TestCase):
     def test_preview_and_request_boundaries(self):
         for path in ["/pressure-lab", "/site.css", "/site.js", "/package.strata"]:
             self.assertEqual(self.request("GET", path)[0], 200)
-        for path in ["/open", "/install", "/trust/local.pub"]:
+        for name in ("strata.svg", "favicon.ico"):
+            self.assertEqual(self.request("GET", "/" + name), (200, (ROOT / "assets" / name).read_bytes()))
+            self.assertEqual(self.request("GET", "/" + name, {"Origin": "null"})[0], 403)
+        for path in ["/assets/strata.svg", "/favicon.ico?path=other", "/open", "/install", "/trust/local.pub"]:
             self.assertEqual(self.request("GET", path)[0], 404)
         for headers in [{"Host": "unrelated.invalid"}, {"Origin": "null"},
                         {"Origin": "https://unrelated.invalid"}, {"Sec-Fetch-Site": "cross-site"},

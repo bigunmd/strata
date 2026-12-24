@@ -2,7 +2,10 @@
 import json
 import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
+
+BRAND = Path(__file__).resolve().parents[1] / "assets"
 
 
 class Site(ThreadingHTTPServer):
@@ -12,6 +15,8 @@ class Site(ThreadingHTTPServer):
         self.token = secrets.token_urlsafe(32)
         self.assets = {
             "/" + link.key: ("text/html; charset=utf-8", (folder / "index.html").read_bytes()),
+            "/strata.svg": ("image/svg+xml", (BRAND / "strata.svg").read_bytes()),
+            "/favicon.ico": ("image/x-icon", (BRAND / "favicon.ico").read_bytes()),
             "/site.css": ("text/css", (folder / "site.css").read_bytes()),
             "/site.js": ("text/javascript", (folder / "site.js").read_bytes()),
             "/package.strata": ("application/octet-stream", release.raw),
@@ -40,6 +45,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; script-src 'self'; style-src 'self'; "
+                         f"img-src {self.server.origin}/strata.svg {self.server.origin}/favicon.ico; "
                          "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(data)

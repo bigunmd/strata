@@ -65,6 +65,11 @@ class LinkBrowser(BrowserTestCase):
         self.assertEqual(self.window.jobs.sequence, 0)
 
     def test_install_cancel_open(self):
+        self.assertEqual(self.js("""(() => {
+            const logo = document.querySelector('header img');
+            return logo.complete && logo.naturalWidth > 0 && logo.width === 34 && logo.height === 34;
+        })()"""), "true")
+        self.assertEqual(self.js("document.querySelector('link[rel=icon]').getAttribute('href')"), "/favicon.ico")
         self.assertIsNone(self.presenter.window)
         self.assertFalse(self.store.apps.exists())
         self.review().response(Gtk.ResponseType.CANCEL)

@@ -40,6 +40,10 @@ class BrowserSmoke(BrowserTestCase):
         self.window = Browser()
         self.addCleanup(self.window.destroy)
         window = self.window
+        self.assertEqual(window.get_title(), "Strata Browser")
+        self.assertEqual(window.brand.get_accessible().get_name(), "Strata Browser")
+        self.assertEqual(window.brand.get_pixbuf().get_width(), 28)
+        self.assertEqual(sorted(icon.get_width() for icon in window.get_icon_list()), [16, 24, 32, 48, 64, 128, 256])
         window.open_app("pore-volume")
         loaded = []
         window.view.connect("load-changed", lambda _, state: loaded.append(state))
