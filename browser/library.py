@@ -5,6 +5,8 @@ from gi.repository import Gtk
 
 from host.launcher import LaunchError, REGISTRY, ROOT, package
 from host.targets import native_target
+from host.access import Access
+from .permissions import describe
 from host.storage import Storage, quota
 from .data import DataControls
 
@@ -35,7 +37,7 @@ STYLE = b"""
 #library #clear:disabled {background: transparent; color: #75868e;}
 #library #folder-title {font-size: 13px; font-weight: bold; color: #496878;}
 #library #folder-path {font-size: 13px; color: #23495d;}
-#library #files {background: #eaf5f3; color: #096b62; padding: 8px 12px;}
+#library #files {background: #eaf5f3; color: #096b62; padding: 8px 9px;}
 #library #files:hover {background: #d8efec;}
 #library #files:disabled {background: #f4f6f7; color: #77888d;}
 #library #message {color: #08776d; font-weight: bold;}
@@ -79,12 +81,13 @@ class Library(Gtk.ScrolledWindow):
         self.open_buttons, self.remove_buttons = {}, {}
         self.cache_buttons = {}
         self.data_controls = {}
+        self.revoke_buttons = {}
         heading = Gtk.Box(spacing=10)
         heading.pack_start(label("App library", "headline"), True, True, 0)
         self.install_button = button("Install package…", self.choose, "install")
         heading.add(self.install_button)
         self.column.add(heading)
-        self.column.add(label("Choose a signed local .strata file. Native access stays off until you grant it.", "hint"))
+        self.column.add(label("Install signed local apps. Native access is optional and starts off.", "hint"))
         if message:
             self.column.add(label(message, "message"))
         self.column.add(label("INSTALLED", "section"))
@@ -130,7 +133,13 @@ class Library(Gtk.ScrolledWindow):
                 remove.set_tooltip_text("Wait for the native job to finish before removing this app.")
             self.remove_buttons[key] = remove
             row.add(remove)
-        self.open_buttons[key] = button("View job" if active else "Open", lambda: self.window.open_app(key))
+        visible_tab = self.window.view is not None and self.window.app_id == key
+        if app and visible_tab and (app.identity != self.window.identity or
+                                    self.store.instance(key) != self.window.instance):
+            self.window.forget(key)
+            visible_tab = False
+        action = "View job" if active else "Return to tab" if visible_tab else "Open"
+        self.open_buttons[key] = button(action, lambda: self.window.open_app(key))
         row.add(self.open_buttons[key])
         if app:
             try:
@@ -142,6 +151,19 @@ class Library(Gtk.ScrolledWindow):
                                "and runtime, then refresh.", "hint"))
             self.data_controls[key] = DataControls(self, app, active, usage)
             card.add(self.data_controls[key])
+        grants = Gtk.Box(spacing=12)
+        grants.add(label("Native access", "folder-title"))
+        access = self.window.access if visible_tab else None
+        for cap in sorted(set(Access(manifest).modes.values())):
+            tab = access and cap in access.tab
+            once = access and any(access.modes[m] == cap for m in access.remaining)
+            state = "Until tab closes" if tab else "This action" if once else "Ask"
+            grants.add(label(f"{cap.upper()} · {state}", "hint"))
+            if tab or once:
+                revoke = button(f"Revoke {cap.upper()}", lambda c=cap: self.window.revoke(c), "files")
+                self.revoke_buttons[key, cap] = revoke
+                grants.add(revoke)
+        card.add(grants)
         self.column.add(card)
 
     def capacity(self, app, active, usage):
@@ -228,11 +250,12 @@ class Library(Gtk.ScrolledWindow):
 
     def review_candidate(self, candidate, *, origin=None, done=None):
         app = candidate.manifest
-        grants = sorted({mode["requires"].upper() for mode in app["modes"].values()})
+        modes = "\n".join(describe(Access(app)).values())
         source = f"From {origin}\n" if origin else ""
         text = (f"Version {app['version']}   ·   {native_target()}\n"
                 f"Verified local publisher   ·   {candidate.publisher}\n"
-                f"{source}\nOptional permissions: {', '.join(grants)}. Installation grants none.\n"
+                f"{source}\nOptional native calculations\n{modes}\n\n"
+                "Installation grants no native access. You choose when to allow execution.\n"
                 "Native programs run as your Linux user without an OS sandbox.")
 
         def install():
@@ -259,8 +282,7 @@ class Library(Gtk.ScrolledWindow):
             if jobs.active == key:
                 raise LaunchError("Wait for this app's native job to finish.")
             self.store.remove(key, app.identity, delete_data=delete_data)
-            jobs.latest.pop(key, None)
-            jobs.identities.pop(key, None)
+            self.window.forget(key)
             outcome = "Saved data deleted." if delete_data else "Saved data kept for reinstall."
             self.refresh(f"{title} removed. {outcome}")
 

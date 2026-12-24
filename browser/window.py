@@ -11,6 +11,8 @@ gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, WebKit2
 
 from host import storage
+from host.access import Access
+from .permissions import Prompt
 from host.jobs import Jobs
 from host.packages import Store
 from .library import Library, STYLE
@@ -32,6 +34,8 @@ class Browser(Gtk.Window):
         self.connected = False
         self.view = None
         self.busy = False
+        self.access = self.prompt = None
+        self.writes = 0
 
         style = Gtk.CssProvider()
         style.load_from_data(b"""
@@ -44,7 +48,6 @@ class Browser(Gtk.Window):
                             border-radius: 20px; padding: 2px 14px;}
             #toolbar button {background: white; color: #254153; border: none; box-shadow: none;}
             #toolbar button:hover {background: #e8f0f4;}
-            #toolbar switch:checked {background: #08796f;}
         """ + STYLE)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style, 600)
         self.layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -74,7 +77,8 @@ class Browser(Gtk.Window):
         self.layout.pack_start(bar, False, False, 0)
         for icon, title, action in [
             ("go-home-symbolic", "Home", lambda _: self.home()),
-            ("view-refresh-symbolic", "Reload", lambda _: self.open_app(self.app_id)),
+            ("view-refresh-symbolic", "Reload", lambda _: self.home() if self.library.get_visible()
+             else self.open_app(self.app_id)),
         ]:
             button = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
             button.set_tooltip_text(title)
@@ -84,41 +88,48 @@ class Browser(Gtk.Window):
         self.address.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, "computer-symbolic")
         self.address.connect("activate", self.navigate)
         bar.pack_start(self.address, True, True, 0)
-        self.cpu = Gtk.Switch(valign=Gtk.Align.CENTER)
-        self.cpu.set_tooltip_text("Allow CPU execution for this local tab")
-        bar.add(Gtk.Label(label="Native CPU"))
-        bar.add(self.cpu)
-        self.gpu = Gtk.Switch(valign=Gtk.Align.CENTER)
-        self.gpu.set_tooltip_text("Allow GPU execution for this local tab")
-        bar.add(Gtk.Label(label="Native GPU"))
-        bar.add(self.gpu)
-        for switch in (self.cpu, self.gpu):
-            switch.connect("notify::active", self.permissions)
+        self.legacy = Gtk.Button(label="Native access…", no_show_all=True)
+        self.legacy.connect("clicked", self.legacy_prompt)
+        bar.add(self.legacy)
         self.layout.pack_start(self.empty, True, True, 0)
         self.library = Library(self)
         self.library.set_no_show_all(True)
         self.layout.pack_start(self.library, True, True, 0)
         self.home()
 
-    def home(self):
+    def discard(self):
+        if self.prompt:
+            self.prompt.destroy()
+            self.prompt = None
         if self.view is not None:
             self.view.destroy()
             self.view = None
-        self.app_id = "library"
-        self.identity = None
+        self.access = None
+        self.legacy.hide()
         self.connected = False
+
+    def forget(self, key):
+        if self.app_id == key:
+            self.discard()
+            self.app_id, self.identity = "library", None
+        self.jobs.latest.pop(key, None)
+        self.jobs.identities.pop(key, None)
+
+    def home(self):
+        if self.view is None:
+            self.app_id, self.identity = "library", None
+        else:
+            self.view.hide()
         self.tab.set_text("App library")
         self.address.set_text("strata://library")
         self.close_tab.set_sensitive(False)
+        self.legacy.hide()
         self.empty.hide()
-        for switch in (self.cpu, self.gpu):
-            switch.set_active(False)
-            switch.set_sensitive(False)
         self.library.refresh()
         self.library.show()
 
     def close_worker(self, *_):
-        self.view = None
+        self.discard()
         self.jobs.close()
         self.worker.shutdown(wait=False, cancel_futures=True)
 
@@ -129,7 +140,7 @@ class Browser(Gtk.Window):
             if key == "library" or key in REGISTRY["apps"] or key in self.library.open_buttons:
                 self.open_app(key)
                 return
-        entry.set_text("strata://" + self.app_id)
+        entry.set_text("strata://library" if self.library.get_visible() else "strata://" + self.app_id)
         self.notice("Only registered strata:// apps can open in this tab.")
 
     def notice(self, message):
@@ -139,13 +150,7 @@ class Browser(Gtk.Window):
         dialog.show_all()
 
     def detach(self, *_):
-        if self.view is not None:
-            self.view.destroy()
-            self.view = None
-        self.cpu.set_active(False)
-        self.gpu.set_active(False)
-        self.cpu.set_sensitive(False)
-        self.gpu.set_sensitive(False)
+        self.discard()
         self.tab.set_text("Tab closed")
         self.close_tab.set_sensitive(False)
         self.update_empty()
@@ -161,12 +166,48 @@ class Browser(Gtk.Window):
             status = f"Native job #{job['id']} · {state}\n\n"
         self.empty.set_label(status + "Reopen " + self.title_text + "  →")
 
-    def permissions(self, *_):
+    def permissions(self):
         if self.view is not None and self.protocol == 2:
-            self.reply(self.view, {"permissions": {"cpu": self.cpu.get_active(), "gpu": self.gpu.get_active()}})
+            self.reply(self.view, {"permissions": {c: c in self.access.tab for c in ("cpu", "gpu")}})
+        if self.library.get_visible():
+            self.library.refresh()
+
+    def revoke(self, cap):
+        self.access.revoke(cap)
+        self.permissions()
+
+    def ask(self, modes, callback, *, legacy=False):
+        if self.prompt or self.library.get_visible():
+            raise ValueError("Return to the app before requesting native access.")
+        self.prompt = Prompt(self, modes, callback, legacy=legacy)
+        self.prompt.show_all()
+
+    def legacy_prompt(self, *_):
+        def granted(selected, remember):
+            if remember:
+                self.access.tab.update(selected)
+                self.permissions()
+        self.ask(list(self.access.modes), granted, legacy=True)
+
+    def authorize(self, view, message):
+        if self.library.get_visible() or self.jobs.active:
+            raise ValueError("Return to the app and wait for the current job.")
+        modes, payload = message.get("modes"), message.get("input")
+        access = self.access
+        required = access.request(modes, payload)
+
+        def approved(selected, remember):
+            result = access.allow(modes, payload, selected, remember)
+            self.permissions()
+            self.reply(view, {"action": result})
+
+        if required <= access.tab:
+            approved(required, False)
+        else:
+            self.ask(modes, approved)
 
     def notify_job(self, app_id, data):
-        if self.app_id == "library" and data.get("state") == "done":
+        if self.library.get_visible() and data.get("state") == "done":
             self.library.refresh()
         if app_id == self.app_id and self.jobs.identities.get(app_id) == self.identity:
             if self.view is not None and self.connected:
@@ -182,33 +223,34 @@ class Browser(Gtk.Window):
                 folder, manifest = package(app_id)
                 html = (folder / "index.html").read_text(encoding="utf-8")
                 identity = None
-                capabilities = {manifest["requires"]}
+                instance = None
             else:
                 installed = self.store.get(app_id)
                 manifest = installed.manifest
                 html = installed.html()
                 identity = installed.identity
-                capabilities = {entry["requires"] for entry in manifest["modes"].values()}
+                instance = self.store.instance(app_id)
         except (LaunchError, OSError) as exc:
             self.notice(str(exc))
             return False
+        resume = (self.library.get_visible() and self.view is not None and self.app_id == app_id
+                  and self.identity == identity and self.instance == instance)
         self.library.hide()
-        self.identity = identity
-        if self.view is not None:
-            self.view.destroy()
-            self.view = None
         self.empty.hide()
-        self.connected = False
+        self.close_tab.set_sensitive(True)
+        self.tab.set_text(manifest["title"])
+        self.address.set_text("strata://" + app_id)
+        if resume:
+            self.view.show()
+            self.legacy.set_visible(self.protocol == 2 and not self.access.actions)
+            return True
+        self.discard()
+        self.access = Access(manifest)
+        self.identity, self.instance = identity, instance
         self.app_id = app_id
         self.protocol = manifest["protocol"]
         self.title_text = manifest["title"]
-        self.close_tab.set_sensitive(True)
-        self.cpu.set_sensitive("cpu" in capabilities)
-        self.gpu.set_sensitive("gpu" in capabilities)
-        self.gpu.set_active(False)
-        self.tab.set_text(manifest["title"])
-        self.cpu.set_active(False)
-        self.address.set_text("strata://" + app_id)
+        self.legacy.set_visible(self.protocol == 2 and not self.access.actions)
         manager = WebKit2.UserContentManager()
         view = WebKit2.WebView.new_with_user_content_manager(manager)
         self.view = view
@@ -242,13 +284,16 @@ class Browser(Gtk.Window):
         request_id = message.get("id")
         if type(request_id) is not int or not 0 < request_id < 2**31:
             raise ValueError("Invalid storage request ID.")
+        writing = message.get("op") == "put"
+        self.writes += int(writing)
         future = self.worker.submit(storage.handle, self.store, self.app_id, self.identity, message)
-        future.add_done_callback(lambda done: GLib.idle_add(self.storage_reply, view, request_id, done))
+        future.add_done_callback(lambda done: GLib.idle_add(self.storage_reply, view, request_id, done, writing))
 
-    def storage_reply(self, view, request_id, future):
+    def storage_reply(self, view, request_id, future, writing):
+        self.writes -= int(writing)
+        if writing and self.get_visible() and self.library.get_visible():
+            self.library.refresh()
         if view is not self.view:
-            if self.get_visible() and self.app_id == "library" and not future.cancelled():
-                self.library.refresh()
             return
         reply = {"id": request_id}
         try:
@@ -268,32 +313,63 @@ class Browser(Gtk.Window):
                 message = json.loads(value.to_string())
                 if not isinstance(message, dict):
                     raise ValueError("Invalid message.")
-                if message.get("type") == "ready":
+                if not self.connected and message.get("type") == "ready":
                     self.connected = True
                     self.permissions()
                     same = self.jobs.identities.get(self.app_id) == self.identity
-                    self.reply(view, {"storageAPI": 1,
+                    self.reply(view, {"storageAPI": 1, "actionAPI": int(self.access.actions),
                                       "restore": self.jobs.latest.get(self.app_id) if same else None})
                     return
                 if self.connected and message.get("type") == "storage":
                     self.storage_request(view, message)
                     return
+                if not self.connected or self.prompt:
+                    raise ValueError("Native access unavailable.")
+                if message.get("type") == "finish":
+                    if message.get("ticket") == self.access.ticket:
+                        self.access.finish()
+                        if self.library.get_visible():
+                            self.library.refresh()
+                    return
+                if self.store.instance(self.app_id) != self.instance:
+                    self.access.tab.clear()
+                    self.access.finish()
+                    raise ValueError("Package changed. Reopen the app.")
+                if message.get("type") == "authorize":
+                    self.authorize(view, message)
+                    return
                 mode, payload = message.get("mode"), message.get("input")
                 if (message.get("type") != "run" or not isinstance(mode, str)
                         or not isinstance(payload, str) or len(payload.encode()) > 1024):
                     raise ValueError("Invalid request.")
-                self.jobs.start(self.app_id, mode, payload, self.cpu.get_active(),
-                                self.gpu.get_active(), self.identity)
-            except ValueError as error:
-                self.reply(view, {"error": str(error)})
+                capability = self.access.consume(mode, payload, message.get("ticket"))
+                self.jobs.start(self.app_id, mode, payload, capability == "cpu", capability == "gpu", self.identity)
+            except (ValueError, OSError) as error:
+                reason = str(error) if isinstance(error, ValueError) else "Package unavailable."
+                if isinstance(message, dict) and message.get("type") == "authorize":
+                    self.reply(view, {"action": {"error": reason}})
+                else:
+                    self.reply(view, {"error": reason})
             return
         if self.busy or not value.is_string():
             self.reply(view, {"error": "Invalid request or a task is still running."})
             return
-        # The page supplies data only. The native toolbar controls the CPU grant.
-        self.busy = True
-        job = self.worker.submit(launch, self.app_id, value.to_string().encode(), self.cpu.get_active())
-        job.add_done_callback(lambda done: GLib.idle_add(self.finish, view, done))
+        payload = value.to_string().encode()
+
+        def calculate(selected, remember):
+            if remember:
+                self.access.tab.update(selected)
+            if "cpu" not in selected:
+                self.reply(view, {"error": "CPU access denied."})
+                return
+            self.busy = True
+            job = self.worker.submit(launch, self.app_id, payload, True)
+            job.add_done_callback(lambda done: GLib.idle_add(self.finish, view, done))
+
+        if "cpu" in self.access.tab:
+            calculate({"cpu"}, False)
+        elif not self.prompt and not self.library.get_visible():
+            self.ask(["calculate"], calculate)
 
     def finish(self, view, job):
         self.busy = False

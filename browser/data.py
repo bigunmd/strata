@@ -8,6 +8,7 @@ from pathlib import Path
 
 from gi.repository import Gio, GLib, Gtk, Pango
 
+from host.imports import review
 from host.storage import LaunchError, Storage
 
 
@@ -61,6 +62,8 @@ class DataControls(Gtk.Box):
         self.open = action("Open data folder", self.open_folder, not active)
         self.change = action("Change location…", self.pick_parent, not active)
         self.export = action("Export save…", self.pick_export, not active and usage.data > 0)
+        if "save" in app.manifest:
+            self.import_button = action("Import save…", self.pick_import, not active)
         if self.source[1]:
             self.reset = action("Use default", lambda: self.review_move(None), not active)
         if active:
@@ -76,6 +79,8 @@ class DataControls(Gtk.Box):
 
     @contextmanager
     def manage(self):
+        if self.library.window.writes:
+            raise LaunchError("Saving in progress. Try again shortly.")
         if self.library.window.jobs.active == self.key:
             raise LaunchError("Wait for the native job to finish.")
         with self.library.store.manage(self.key, self.app.identity) as storage:
@@ -88,8 +93,10 @@ class DataControls(Gtk.Box):
             folder = storage.location.folder(create=True)
         reveal(folder)
 
-    def choose(self, title, accept, callback, filename=None):
+    def choose(self, title, accept, callback, filename=None, *, opening=False):
         action = Gtk.FileChooserAction.SAVE if filename else Gtk.FileChooserAction.SELECT_FOLDER
+        if opening:
+            action = Gtk.FileChooserAction.OPEN
         dialog = Gtk.FileChooserDialog(title=title, transient_for=self.library.window, modal=True,
                                        destroy_with_parent=True, action=action, local_only=True)
         dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, accept, Gtk.ResponseType.ACCEPT)
@@ -142,3 +149,28 @@ class DataControls(Gtk.Box):
         with self.manage() as storage:
             storage.export(path)
         self.library.refresh(f"Exported saved data to {path}. The original stays in place.")
+
+    def pick_import(self):
+        self.choose("Choose an exported JSON save", "Review save", self.review_import, opening=True)
+
+    def review_import(self, path):
+        with self.manage() as storage:
+            value = review(path, storage.package)
+            previous = storage.read("data")
+        title = self.app.manifest["title"]
+        action = "Replace" if previous is not None else "Import"
+
+        def commit():
+            with self.manage() as destination:
+                if destination.read("data") != previous:
+                    raise LaunchError("Save changed during review. Choose the file again.")
+                destination.write("data", value)
+            self.library.window.forget(self.key)
+            self.library.refresh(f"Imported a save for {title}. Open the app to load it.")
+
+        fields = "   ·   ".join(f"{k.capitalize()} {v:,}" for k, v in json.loads(value).items())
+        self.library.confirm(f"{action} saved data for {title}?",
+                             f"File: {path.name}\n{fields}\n\n"
+                             "This closes the app tab and discards unsaved edits and the last result. "
+                             "No native access is granted. The selected file stays unchanged.",
+                             f"{action} save", commit)

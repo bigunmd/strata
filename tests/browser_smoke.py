@@ -1,9 +1,9 @@
-"""Exercise the real WebKit page, native toolbar and Rattle processes."""
+"""Exercise the real WebKit page, native prompts and Rattle processes."""
 import time
 import unittest
 from unittest.mock import patch
 
-from browser.window import Browser, GLib, WebKit2
+from browser.window import Browser, GLib, Gtk, WebKit2
 from tests.profiles import isolated_profile
 
 
@@ -18,6 +18,15 @@ class BrowserTestCase(unittest.TestCase):
             if not context.pending():
                 time.sleep(0.002)
 
+    def decide(self, *allowed, tab=False, expected=("cpu", "gpu")):
+        self.wait_for(lambda: self.window.prompt is not None)
+        dialog = self.window.prompt
+        self.assertEqual(set(dialog.options), set(expected))
+        self.assertIn("no OS sandbox", dialog.get_property("secondary-text"))
+        for cap, option in dialog.options.items():
+            option.set_active(cap in allowed)
+        dialog.response((dialog.TAB if tab else dialog.ONCE) if allowed else Gtk.ResponseType.CANCEL)
+
     def js(self, expression):
         replies = []
 
@@ -30,8 +39,10 @@ class BrowserTestCase(unittest.TestCase):
 
 
 class BrowserSmoke(BrowserTestCase):
-    def submit(self, w, h):
+    def submit(self, w, h, choice=None):
         self.js(f"cols.value='{w}'; rows.value='{h}'; preview(); button.click(); 'sent'")
+        if choice is not None:
+            self.decide(*choice, tab=True, expected=("cpu",))
         self.wait_for(lambda: self.js("result.dataset.state") in {"ok", "error"})
         return self.js("result.textContent")
 
@@ -50,9 +61,8 @@ class BrowserSmoke(BrowserTestCase):
         window.show_all()
         self.wait_for(lambda: WebKit2.LoadEvent.FINISHED in loaded)
         self.assertEqual(window.address.get_text(), "strata://pore-volume")
-        self.assertIn("denied", self.submit(4, 3))
-        window.cpu.set_active(True)
-        self.assertEqual(self.submit(4, 3), "2058 L")
+        self.assertIn("denied", self.submit(4, 3, ()))
+        self.assertEqual(self.submit(4, 3, ("cpu",)), "2058 L")
         self.assertIn("limit", self.submit(65, 64))
         self.assertIn("positive", self.submit(0, 1))
         with patch.object(window, "notice") as notice:
@@ -62,4 +72,4 @@ class BrowserSmoke(BrowserTestCase):
             self.assertEqual(window.address.get_text(), "strata://pore-volume")
             self.assertEqual(window.view.get_uri(), "about:blank")
         window.address.emit("activate")
-        self.assertFalse(window.cpu.get_active())
+        self.assertFalse(window.access.tab)

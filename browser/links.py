@@ -27,7 +27,7 @@ class Presenter:
         if candidate is not None:
             window.home()
             window.library.review_candidate(candidate, origin=origin, done=link.finish)
-        elif window.app_id == link.key and window.view is not None:
+        elif window.app_id == link.key and window.view is not None and not window.library.get_visible():
             link.finish("opened")
         else:
             link.finish("opened" if window.open_app(link.key) else "failed")
