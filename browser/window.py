@@ -198,6 +198,10 @@ class Browser(Gtk.Window):
 
     def navigate(self, entry):
         address = entry.get_text().strip()
+        if address.startswith("https://") and address.endswith(".strata"):
+            entry.set_text("strata://" + self.app_id)
+            self.library.releases.choose(address)
+            return
         if address.startswith("strata://"):
             key = address.removeprefix("strata://").removesuffix("/")
             if key == "library":
@@ -210,7 +214,7 @@ class Browser(Gtk.Window):
                     self.open_app(key)
                 return
         entry.set_text("strata://" + self.app_id)
-        self.notice("Only registered strata:// apps can open in this tab.")
+        self.notice("Use a registered strata:// app or an HTTPS link ending in .strata.")
 
     def notice(self, message):
         dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.INFO,

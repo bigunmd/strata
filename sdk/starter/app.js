@@ -35,3 +35,25 @@ Strata.ready.then(({supported, restored}) => {
         calculate(true, restored.result);
     }
 });
+
+Strata.ready.then(({updates, version}) => {
+    if (!updates) return;
+    const button = element("update"), note = element("release-status");
+    element("release").hidden = false;
+    element("version").textContent = "Version " + version;
+    let available = false;
+    button.onclick = async () => {
+        button.disabled = true;
+        try {
+            const report = await (available ? Strata.requestUpdate() : Strata.checkForUpdates());
+            available = report.status === "available";
+            button.textContent = available ? "Review update" : "Check for updates";
+            note.textContent = available ? "Version " + report.version + " is available."
+                : report.status === "current" ? "Up to date." : "Cancelled.";
+        } catch (error) {
+            note.textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    };
+});

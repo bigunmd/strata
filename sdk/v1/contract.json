@@ -25,7 +25,7 @@
   },
   "bridge": {
     "global": "Strata",
-    "ready": "Promise<{supported,storage,restored}>",
+    "ready": "Promise<{supported,storage,restored,updates,version?}>",
     "run": "(mode, input) => Promise<Uint8Array>",
     "get": "(slot) => Promise<string|null>",
     "put": "(slot, text) => Promise<number>",
@@ -37,8 +37,11 @@
       "DENIED",
       "STOPPED",
       "NATIVE",
-      "STORAGE"
-    ]
+      "STORAGE",
+      "UPDATE"
+    ],
+    "checkForUpdates": "() => Promise<{status,version?}>",
+    "requestUpdate": "() => Promise<{status,version?}>"
   },
   "commands": [
     "contract",
@@ -119,5 +122,16 @@
       "stdout": "UTF-8 string",
       "exit": "integer"
     }
+  },
+  "updates": {
+    "api": 1,
+    "manifest": "updates",
+    "url": "https://host/path/latest.strata",
+    "statuses": [
+      "current",
+      "available",
+      "cancelled"
+    ],
+    "authorization": "native confirmation"
   }
 }

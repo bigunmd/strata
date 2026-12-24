@@ -1,5 +1,6 @@
 """Strata SDK v1 developer CLI. No project-supplied build scripts or shell commands."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -75,7 +76,10 @@ def checked(source):
         path = source / name
         require(path.is_file() and not path.is_symlink(), f"Missing regular file: {name}")
     require(not (source / "src").is_symlink(), "Expected a local src directory.")
-    require((source / "strata.js").read_bytes() == (SDK / "starter/strata.js").read_bytes(),
+    bridge = (source / "strata.js").read_bytes()
+    original = "b05cd45969a4b87f99ac135ce60a4919eab7884ae169eab6b48a198293d652b8"
+    require(bridge == (SDK / "starter/strata.js").read_bytes()
+            or ("updates" not in app and hashlib.sha256(bridge).hexdigest() == original),
             "Bridge mismatch. Copy the matching sdk/starter/strata.js.")
     includes = INCLUDE.findall((source / "index.html").read_text())
     require(sorted(includes) == sorted(app["resources"]), "Include every declared CSS or JS resource exactly once.")

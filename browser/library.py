@@ -9,6 +9,7 @@ from host.access import Access
 from .permissions import describe, isolation_notice
 from host.storage import Storage, quota
 from .data import DataControls
+from .releases import Releases
 
 
 STYLE = b"""
@@ -67,6 +68,7 @@ class Library(Gtk.ScrolledWindow):
         super().__init__(name="library")
         self.window = window
         self.store = window.store
+        self.releases = Releases(self)
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         self.column.set_margin_start(52)
@@ -79,15 +81,18 @@ class Library(Gtk.ScrolledWindow):
         for child in self.column.get_children():
             child.destroy()
         self.open_buttons, self.remove_buttons, self.new_buttons = {}, {}, {}
+        self.update_buttons = {}
         self.cache_buttons = {}
         self.data_controls = {}
         self.revoke_buttons = {}
         heading = Gtk.Box(spacing=10)
         heading.pack_start(label("New tab" if self.window.new_tab else "App library", "headline"), True, True, 0)
         self.install_button = button("Install package…", self.choose, "install")
+        self.link_button = button("Install from link…", self.releases.choose)
+        heading.add(self.link_button)
         heading.add(self.install_button)
         self.column.add(heading)
-        self.column.add(label("Install signed local apps. Native access is optional and starts off.", "hint"))
+        self.column.add(label("Install trusted, signed apps from a file or HTTPS link. Native access is optional and starts off.", "hint"))
         if message:
             self.column.add(label(message, "message"))
         self.column.add(label("INSTALLED", "section"))
@@ -185,6 +190,17 @@ class Library(Gtk.ScrolledWindow):
                 revoke.set_tooltip_text("Remove saved and temporary access in all tabs for future launches")
                 self.revoke_buttons[key, cap] = revoke
                 grants.add(revoke)
+        if app and manifest.get("updates"):
+            def check():
+                try:
+                    self.releases.check(app)
+                except (LaunchError, OSError) as exc:
+                    self.window.notice(str(exc))
+
+            update = self.update_buttons[key] = button("Check for updates", check, "files")
+            update.set_sensitive(not active)
+            update.set_tooltip_text(manifest["updates"])
+            grants.pack_end(update, False, False, 0)
         card.add(grants)
         self.column.add(card)
 
@@ -275,8 +291,10 @@ class Library(Gtk.ScrolledWindow):
         access = describe(Access(app))
         modes = "\n".join(access.values())
         source = f"From {origin}\n" if origin else ""
-        text = (f"Version {app['version']}   ·   {native_target()}\n"
-                f"Verified local publisher   ·   {candidate.publisher}\n"
+        if "updates" in app:
+            source += f"Future updates: {app['updates']}\n"
+        text = (f"Version {app['version']}   ·   {native_target()}   ·   {size(len(candidate.raw))}\n"
+                f"App ID: {app['id']}   ·   Verified local publisher   ·   {candidate.publisher}\n"
                 f"{source}\nOptional native calculations\n{modes}\n\n"
                 "Installation grants no native access. You choose when to allow execution.\n"
                 + isolation_notice("gpu" in access))

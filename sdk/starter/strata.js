@@ -4,7 +4,7 @@ window.Strata = (() => {
     const bridge = window.webkit?.messageHandlers?.strata;
     const records = new Map();
     let next = 0, running = null, initialized = false;
-    let receiveReady;
+    let receiveReady, pendingUpdate;
     const ready = new Promise(resolve => { receiveReady = resolve; });
     const post = message => bridge.postMessage(JSON.stringify(message));
 
@@ -41,7 +41,14 @@ window.Strata = (() => {
                 restored = {mode: job.mode, input: job.input, result};
                 receive(job);
             }
-            receiveReady({supported, restored, storage: message.storageAPI === 1});
+            receiveReady({supported, restored, storage: message.storageAPI === 1,
+                updates: message.updateAPI === 1, version: message.version});
+        } else if (message.update) {
+            if (!pendingUpdate) return;
+            const {resolve, reject} = pendingUpdate;
+            pendingUpdate = null;
+            if (message.update.error) reject(fail("UPDATE", message.update.error));
+            else resolve(message.update);
         } else if (message.storage) {
             const reply = message.storage, request = records.get(reply.id);
             if (!request) return;
@@ -59,7 +66,7 @@ window.Strata = (() => {
 
     async function run(mode, input) {
         if (!(await ready).supported) throw fail("UNAVAILABLE", "Open this app in Strata with SDK v1.");
-        if (running) throw fail("BUSY", "Another action is pending.");
+        if (running || pendingUpdate) throw fail("BUSY", "Another action is pending.");
         if (typeof mode !== "string" || typeof input !== "string" || !input ||
             new TextEncoder().encode(input).length > 1024) throw fail("INPUT", "Expected 1–1024 UTF-8 bytes.");
         return new Promise((resolve, reject) => {
@@ -79,8 +86,19 @@ window.Strata = (() => {
         });
     }
 
+    async function update(action) {
+        if (!(await ready).updates) throw fail("UNAVAILABLE", "No update channel is configured.");
+        if (pendingUpdate || running) throw fail("BUSY", "Another action is pending.");
+        return new Promise((resolve, reject) => {
+            pendingUpdate = {resolve, reject};
+            post({type: "updates", action});
+        });
+    }
+
     if (bridge) post({type: "ready"});
-    else receiveReady({supported: false, restored: null, storage: false});
-    return Object.freeze({version: 1, ready, run, get: slot => record("get", slot),
+    else receiveReady({supported: false, restored: null, storage: false, updates: false});
+    return Object.freeze({version: 1, ready, run,
+        checkForUpdates: () => update("check"), requestUpdate: () => update("review"),
+        get: slot => record("get", slot),
         put: (slot, value) => record("put", slot, value)});
 })();

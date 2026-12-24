@@ -15,6 +15,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .grants import Grants
+from .locations import atomic_write
+from .transport import endpoint
 from .imports import valid_schema
 from .storage import Storage
 from .targets import ADAPTERS, TARGETS, LaunchError, native_target
@@ -39,7 +41,7 @@ def require(condition, message):
 
 def contents(manifest, target):
     """Validate the manifest before using any name as a path."""
-    require(isinstance(manifest, dict) and set(manifest) - {"save", "actions", "sdk"} == {
+    require(isinstance(manifest, dict) and set(manifest) - {"save", "actions", "sdk", "updates"} == {
         "id", "title", "version", "resources", "protocol", "modes"
     }, "Invalid manifest fields.")
     if "sdk" in manifest:
@@ -47,6 +49,8 @@ def contents(manifest, target):
                 f"Unsupported Strata SDK version. Expected {SDK_VERSION}.")
         require(type(manifest.get("actions")) is int and manifest["actions"] == 1,
                 "Strata SDK v1 requires actions = 1.")
+    if "updates" in manifest:
+        endpoint(manifest["updates"])
     if "save" in manifest:
         require(valid_schema(manifest["save"]), "Invalid save schema.")
     if "actions" in manifest:
@@ -143,6 +147,19 @@ def verify(raw, public_key, target):
     return Package(raw, manifest, files, hashlib.sha256(public_key).hexdigest())
 
 
+def compare(installed, candidate):
+    """Return current or available. Never authorize a rollback or a republished version."""
+    before, after = installed.manifest, candidate.manifest
+    require(installed.publisher_id == candidate.publisher_id and before["id"] == after["id"],
+            "This release belongs to another app or publisher.")
+    if installed.identity == candidate.identity:
+        return "current"
+    old, new = (tuple(map(int, m["version"].split("."))) for m in (before, after))
+    require(new != old, "Different packages have the same version.")
+    require(new > old, "An older release cannot replace the installed version.")
+    return "available"
+
+
 class Store:
     def __init__(self, profile=None):
         root = Path(profile or os.environ.get("STRATA_PROFILE") or Path.home()/".local/share/strata")
@@ -216,6 +233,16 @@ class Store:
     def clear_cache(self, key, identity):
         with self.manage(key, identity) as storage:
             storage.clear("cache")
+
+    def update(self, key, identity, instance, candidate):
+        """Commit only the reviewed release while the previous installation is idle."""
+        with self.use(key, exclusive=True) as installed:
+            require(installed.identity == identity and self.instance(key) == instance,
+                    "Installation changed. Check again.")
+            package = self.verify(candidate.raw)
+            require(compare(installed, package) == "available", "Already up to date.")
+            # Grants bind to the old digest and file instance. Data stays scoped to publisher and ID.
+            atomic_write(self.path(key), package.raw, replace=True)
 
     def remove(self, key, identity, *, delete_data=False):
         with self.manage(key, identity) as storage:

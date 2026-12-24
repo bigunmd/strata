@@ -12,6 +12,11 @@
   <input id="number" type="text" inputmode="numeric" maxlength="4" value="12">
   <div><button id="web">Run Web</button><button id="cpu" disabled>Run Native CPU</button></div>
   <section><output id="result">—</output><p id="status" role="status">Ready</p></section>
+  <aside id="release" hidden>
+    <span id="version"></span>
+    <button id="update">Check for updates</button>
+    <p id="release-status" role="status"></p>
+  </aside>
 </main>
 <script><!-- include strata.js --></script>
 <script><!-- include app.js --></script>

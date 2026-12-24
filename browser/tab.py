@@ -19,6 +19,8 @@ class Tab:
         self.instance = instance
         self.access = Access(manifest)
         self.protocol = manifest["protocol"]
+        self.updates = "updates" in manifest
+        self.version = manifest.get("version")
         self.connected = False
         self.jobs = window.jobs
         self.store = window.store
@@ -172,7 +174,21 @@ class Tab:
                     self.connected = True
                     self.permissions()
                     self.reply(view, {"storageAPI": 1, "actionAPI": int(self.access.actions),
+                                      "updateAPI": int(self.updates), "version": self.version,
                                       "restore": self.job})
+                    return
+                if self.connected and message.get("type") == "updates":
+                    try:
+                        if (not self.updates or self.window.current is not self or self.window.prompt
+                                or set(message) != {"type", "action"} or message["action"] not in ("check", "review")):
+                            raise LaunchError("No update request available for this tab.")
+                        self.refresh_access()
+                        app = self.store.get(self.app_id)
+                        if app.identity != self.identity:
+                            raise LaunchError("Installation changed. Reopen this app.")
+                        self.window.library.releases.check(app, self, message["action"])
+                    except (OSError, LaunchError) as exc:
+                        self.reply(view, {"update": {"error": str(exc)}})
                     return
                 if self.connected and message.get("type") == "storage":
                     self.storage_request(view, message)
