@@ -34,7 +34,9 @@ class ModuleChoice(unittest.TestCase):
                                 mode, None, self.root)
 
     def test_approved_variant_and_payload(self):
-        def inspect(binary, data, progress, control):
+        def inspect(binary, data, progress, control, profile, timeout):
+            self.assertEqual(profile, self.manifest["modes"][name]["requires"])
+            self.assertEqual(timeout, 120)
             return Path(binary).read_bytes(), data
 
         for name, cpu, gpu, expected in [

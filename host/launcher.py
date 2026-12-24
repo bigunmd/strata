@@ -22,10 +22,19 @@ def package(app_id):
     return folder, tomllib.loads((folder / "app.toml").read_text(encoding="utf-8"))
 
 
-def _stream(binary, payload, progress, control=None):
+def _stream(binary, payload, progress, control, profile, timeout):
+    if profile not in ("cpu", "gpu", "bundled"):
+        raise LaunchError("Unknown Linux sandbox profile.")
     if control is None:
         control = ProcessControl()
-    return control.run(binary, payload, progress=progress, timeout=120)
+    try:
+        result = control.run(binary, payload, progress=progress, timeout=timeout, profile=profile)
+    except OSError as error:
+        raise LaunchError("Linux sandbox unavailable. Check systemd-run and Bubblewrap.") from error
+    if result.returncode == 1:
+        reason = result.stderr.decode(errors="replace").strip()[:300]
+        raise LaunchError(f"Sandbox or native startup failed. {reason}")
+    return result
 
 
 def launch(app_id, payload, allow_cpu=False, *, allow_gpu=False, mode=None, progress=None,
@@ -67,7 +76,6 @@ def _launch(manifest, installed, payload, allow_cpu, allow_gpu, mode, progress, 
             executable = Path(folder) / "program"
             executable.write_bytes(installed.files[binary])
             executable.chmod(0o500)
-            return _stream(executable, payload, progress, control)
-    if control:
-        return control.run(binary, payload, timeout=5)
-    return subprocess.run([binary], input=payload, capture_output=True, timeout=5)
+            profile = manifest["modes"][mode]["requires"]
+            return _stream(executable, payload, progress, control, profile, 120)
+    return _stream(binary, payload, None, control, "bundled", 5)

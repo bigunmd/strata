@@ -30,6 +30,11 @@ class InstallationGrants(TestCase):
         self.grants.path(self.name).write_bytes(b"{")
         self.assertFalse(self.grants.for_app(self.app, self.instance))
 
+    def test_older_policy_requires_fresh_approval(self):
+        with patch("host.grants.POLICY", "previous-policy"):
+            self.change(allow={"gpu"})
+        self.assertFalse(self.grants.for_app(self.app, self.instance))
+
     def test_scope_and_reinstall(self):
         for other in (replace(self.app, raw=self.app.raw + b"x"),
                       replace(self.app, publisher_id="different"),

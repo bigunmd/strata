@@ -7,6 +7,12 @@ import subprocess
 from threading import Event, Lock
 from time import monotonic
 
+from .targets import LaunchError
+
+MAX_OUTPUT = 4 * 1024 * 1024
+MAX_DIAGNOSTICS = 1024 * 1024
+MAX_EVENTS = 128
+
 
 class Cancelled(Exception):
     pass
@@ -45,9 +51,14 @@ class ProcessControl:
         except ProcessLookupError:
             pass
 
-    def run(self, binary, payload, *, timeout, progress=None, admission=False):
+    def run(self, binary, payload, *, timeout, progress=None, admission=False, profile=None):
         self.check()
-        with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        command, env = [binary], None
+        if profile is not None:
+            from . import linux_sandbox
+            command = linux_sandbox.command(binary, profile)
+            env = {"XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}", "PATH": "/usr/bin:/bin"}
+        with subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, start_new_session=True, bufsize=0) as child:
             try:
                 self.check()
@@ -66,6 +77,7 @@ class ProcessControl:
     def collect(self, child, payload, timeout, progress):
         deadline = monotonic() + timeout
         output, errors, pending = bytearray(), bytearray(), bytearray()
+        diagnostics = events = 0
         exited = False
         with selectors.DefaultSelector() as pipes:
             pipes.register(child.stdin, selectors.EVENT_WRITE)
@@ -100,9 +112,15 @@ class ProcessControl:
                             stream.close()
                         continue
                     chunk = os.read(key.fd, 65536)
+                    if stream is child.stderr:
+                        diagnostics += len(chunk)
+                        if diagnostics > MAX_DIAGNOSTICS:
+                            raise LaunchError("Native diagnostics exceeded 1 MiB.")
                     if not chunk:
                         pipes.unregister(stream)
                     elif stream is child.stdout:
+                        if len(output) + len(chunk) > MAX_OUTPUT:
+                            raise LaunchError("Native output exceeded 4 MiB.")
                         output.extend(chunk)
                     elif progress is None:
                         errors.extend(chunk)
@@ -117,5 +135,8 @@ class ProcessControl:
                             except (ValueError, RecursionError):
                                 errors.extend(line + b"\n")
                             else:
+                                events += 1
+                                if events > MAX_EVENTS:
+                                    raise LaunchError("Too many native progress events.")
                                 progress(event)
         return bytes(output), bytes(errors + pending)

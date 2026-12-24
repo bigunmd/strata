@@ -7,6 +7,10 @@ from .locations import atomic_write, check_directory, regular
 from .targets import LaunchError
 
 
+# Earlier permissions did not distinguish this policy or the reviewed CUDA exception.
+POLICY = "linux-sandbox-v1"
+
+
 class Grants:
     def __init__(self, store):
         self.store = store
@@ -36,7 +40,7 @@ class Grants:
 
     def for_app(self, app, instance):
         key = app.manifest["id"]
-        binding = [key, app.publisher_id, app.identity, *instance]
+        binding = [POLICY, key, app.publisher_id, app.identity, *instance]
         return self._read(self.path(key), binding)
 
     def change(self, key, identity, instance, *, allow=(), revoke=()):
@@ -52,7 +56,7 @@ class Grants:
             fd = os.open(self.folder, os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX)
-                binding = [key, app.publisher_id, identity, *instance]
+                binding = [POLICY, key, app.publisher_id, identity, *instance]
                 caps = (self._read(path, binding) | set(allow)) - set(revoke)
                 if caps:
                     record = {"installation": binding, "allow": sorted(caps)}
