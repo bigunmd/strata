@@ -53,7 +53,7 @@ test-browser: export GSETTINGS_BACKEND := memory
 test-browser: export GDK_BACKEND := x11
 test-browser: export MESA_SHADER_CACHE_DISABLE := true
 test-browser: all pressure python-env $(SDK_SAMPLE)
-	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest tests.browser_smoke tests.browser_sdk -v
+	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest tests.browser_smoke tests.browser_sdk tests.browser_releases -v
 	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest discover -s examples/pressure-lab/tests -p 'browser_*.py' -v
 
 # App builds stay optional. The browser does not load app makefiles.
@@ -84,3 +84,7 @@ docs:
 
 docs-serve:
 	$(MKDOCS) serve --dev-addr 127.0.0.1:8000
+
+.PHONY: release-demo
+release-demo: all python-env
+	$(PY) -m scripts.release_demo

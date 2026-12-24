@@ -1,0 +1,10 @@
+body {margin:0;background:#edf4f6;color:#183750;font:18px/1.5 system-ui}
+main {max-width:480px;margin:7vh auto;padding:44px;background:white;border-radius:22px}
+h1 {margin:0;font-size:42px;letter-spacing:-1px}
+p {color:#496276}
+.tag {font-size:13px;color:#08796f;font-weight:700;letter-spacing:2px}
+button {width:100%;padding:15px;border:0;border-radius:12px;background:#08796f;color:white;font:inherit;font-weight:bold;cursor:pointer}
+button:disabled {opacity:.65}
+hr {border:none;border-top:1px solid #dfeaec;margin:28px 0}
+small {color:#496276}
+#notice {color:#08796f;font-weight:bold}
