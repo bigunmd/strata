@@ -1,0 +1,47 @@
+//! The desktop event loop owns navigation and one-shot CPU consent.
+//! The GTK adapter can translate widget signals but cannot choose a program.
+const LIBRARY: u8 = 1;
+const KIT: u8 = 2;
+const APP: u8 = 3;
+const ASK: u8 = 4;
+const RUN: u8 = 5;
+const DENIED: u8 = 6;
+const FINISHED: u8 = 7;
+const QUIT: u8 = 8;
+const REJECT: u8 = 9;
+
+// Events arrive on the local adapter pipe. No event ID comes from JavaScript.
+fn callback(state: u8, event: u8) -> u8 {
+    if event == QUIT { return QUIT; }
+    if state == ASK {
+        if event == RUN { return RUN; }
+        if event == DENIED { return DENIED; }
+        return REJECT;
+    }
+    if state == RUN {
+        if event == FINISHED { return FINISHED; }
+        return REJECT;
+    }
+    if event == LIBRARY || event == KIT || event == APP { return event; }
+    if state == APP && event == ASK { return ASK; }
+    REJECT
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut state = LIBRARY;
+    if !core::put_byte(state) { return 74; }
+    loop {
+        let event = core::next_byte();
+        if event == -1 { return 0; }
+        if event < 0 { return 74; }
+        let action = callback(state, event as u8);
+        if !core::put_byte(action) { return 74; }
+        if action == QUIT { return 0; }
+        if action == DENIED || action == FINISHED {
+            state = APP;
+        } else if action != REJECT {
+            state = action;
+        }
+    }
+}

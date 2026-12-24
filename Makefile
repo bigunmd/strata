@@ -116,6 +116,30 @@ build/ui/index.html: ui/v1/gallery.html ui/v1/tokens.css ui/v1/web.css assets/st
 	    -e '/<!-- mark -->/r build/ui/mark.svg' $< > $@.tmp
 	mv $@.tmp $@
 
+.PHONY: native browser-native
+native: all $(BIN)/strata-desktop $(BIN)/strata-gtk
+browser-native: native
+	$(BIN)/strata-gtk
+
+$(BIN)/strata-desktop: desktop/src/main.rt $(COMMON)
+	bash scripts/build.sh desktop strata-desktop
+
+GTK_FLAGS = -std=c++20 -Wall -Wextra -Werror -O2 $$(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 gio-unix-2.0)
+$(BIN)/strata-gtk: desktop/gtk.cpp desktop/runner.hpp
+	@mkdir -p $(@D)
+	$(CXX) $< $(GTK_FLAGS) -o $@.tmp
+	mv $@.tmp $@
+
+.PHONY: test-native
+test-native: native $(BIN)/desktop-test
+	@mkdir -p build/desktop-check
+	G_DEBUG=fatal-warnings GSETTINGS_BACKEND=memory GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+	    WEBKIT_DISABLE_COMPOSITING_MODE=1 xvfb-run -a timeout 25 $(BIN)/desktop-test
+
+$(BIN)/desktop-test: tests/desktop.cpp desktop/gtk.cpp desktop/runner.hpp
+	$(CXX) $< $(GTK_FLAGS) -o $@
+
+
 .PHONY: ui-bundle
 ui-bundle: ui
 	zip -qj -FS build/strata-ui-v1.zip ui/v1/tokens.css ui/v1/web.css build/ui/gtk.css build/ui/index.html ui/v1/README.md assets/strata.svg LICENSE
