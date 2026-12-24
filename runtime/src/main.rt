@@ -1,6 +1,8 @@
 //! One launch per process. The host supplies a trusted header and the
 //! exact bytes it intends to send to the application. No paths or commands.
-const PROTOCOL: i32 = 1;
+const LEGACY: i32 = 1;
+const NATIVE: i32 = 2;
+const GPU: i32 = 2;
 const CPU: i32 = 1;
 const MAX_INPUT: u32 = 1024;
 
@@ -12,12 +14,14 @@ fn main() -> u8 {
     if version == -2 || requested == -2 || granted == -2 {
         return 74;
     }
-    if version != PROTOCOL || requested < 0 || granted < 0 {
+    if (version != LEGACY && version != NATIVE) || requested < 0 || granted < 0 {
         return 64;
     }
-    // Version 1 supports a single explicit CPU grant. Fail closed on
-    // unknown capabilities, even if the caller supplies a matching grant.
-    if requested != CPU || granted != CPU {
+    // Each executable requests one capability. Never substitute one for another.
+    if requested != CPU && (version != NATIVE || requested != GPU) {
+        return 65;
+    }
+    if granted != requested {
         return 65;
     }
     let mut length = 0u32;
