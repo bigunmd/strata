@@ -46,8 +46,13 @@ def review(path, package):
         raw = source.read(limit + 1)
     if len(raw) > limit:
         raise LaunchError(f"Save exceeds the {limit:,} byte limit.")
+    return validate(raw, schema)
+
+
+def validate(raw, schema):
     try:
-        values = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+        text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        values = json.loads(text, object_pairs_hook=unique)
     except (ValueError, RecursionError) as exc:
         raise LaunchError("Choose a valid UTF-8 JSON save with unique fields.") from exc
     if (not isinstance(values, dict) or values.keys() != schema.keys()

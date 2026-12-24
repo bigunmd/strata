@@ -15,7 +15,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .grants import Grants
-from .locations import atomic_write
+from .locations import regular
+from .recovery import Recovery, needs_reset
 from .transport import endpoint
 from .imports import valid_schema
 from .storage import Storage
@@ -218,6 +219,16 @@ class Store:
             require(os.path.samestat(os.fstat(source.fileno()), path.stat()), "App file changed.")
             package = self.verify(source.read(LIMIT+1))
             require(package.manifest["id"] == key, "Installed app ID mismatch.")
+            recovery = Recovery(self, package)
+            if regular(recovery.pending):
+                if not exclusive:
+                    try:
+                        fcntl.flock(source, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError as exc:
+                        raise PackageError("Recovery in progress. Refresh the library.") from exc
+                    require(os.path.samestat(os.fstat(source.fileno()), path.stat()), "App changed during recovery.")
+                if regular(recovery.pending):
+                    recovery.reconcile()
             yield package
 
     def get(self, key):
@@ -234,20 +245,34 @@ class Store:
         with self.manage(key, identity) as storage:
             storage.clear("cache")
 
-    def update(self, key, identity, instance, candidate):
+    def update(self, key, identity, instance, candidate, *, reset=False):
         """Commit only the reviewed release while the previous installation is idle."""
         with self.use(key, exclusive=True) as installed:
             require(installed.identity == identity and self.instance(key) == instance,
                     "Installation changed. Check again.")
             package = self.verify(candidate.raw)
             require(compare(installed, package) == "available", "Already up to date.")
-            # Grants bind to the old digest and file instance. Data stays scoped to publisher and ID.
-            atomic_write(self.path(key), package.raw, replace=True)
+            recovery = Recovery(self, installed)
+            value = recovery.storage.read("data")
+            require(needs_reset(package, value) == reset,
+                    "Saved data requires a new compatibility review before updating.")
+            recovery.switch(package, None if reset else value, clear_cache=reset)
+
+    def restore(self, key, identity, instance, checksum):
+        """Only a local recovery point can reverse the normal version order."""
+        with self.use(key, exclusive=True) as installed:
+            require(installed.identity == identity and self.instance(key) == instance,
+                    "Installation changed. Review recovery again.")
+            recovery = Recovery(self, installed)
+            point = recovery.point()
+            require(point.checksum == checksum, "The recovery copy changed. Review again.")
+            recovery.switch(point.app, point.data, clear_cache=True)
 
     def remove(self, key, identity, *, delete_data=False):
         with self.manage(key, identity) as storage:
             storage.clear("cache")
             if delete_data:
                 storage.clear("data")
+            Recovery(self, storage.package).discard()
             self.grants.clear(key)
             self.path(key).unlink()
