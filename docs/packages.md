@@ -25,6 +25,23 @@ The output is `dist/pressure-lab-1.0.0.strata`. An identical rebuild reuses the 
 
 The browser does not call the packer. Building a package never installs it. The browser can be running throughout the build and install.
 
+## Try local links
+
+After building the signed package, run `make serve` in WSL with WSLg. Open either URL in a normal browser on the same machine. Use `localhost` exactly.
+
+| URL | First use |
+| --- | --- |
+| [Library A](http://localhost:8787/pressure-lab) | **Open in Strata** opens an installed copy without a download. |
+| [Library B](http://localhost:8788/pressure-lab) | **Install in Strata** downloads the signed package. Check the origin and publisher in the native dialog. Choose **Cancel** or **Install and open**. |
+
+The demo reads the regular profile's trusted public key and checks the local release at startup. On first creation it copies the public key into two independent libraries under `~/.local/share/strata-link-demo/{8787,8788}` and seeds only A with the verified release. Both libraries persist across restarts. To repeat an installation, use **App library → Remove** in that demo window and refresh the page. Closing a window leaves the service running. Use Ctrl+C or `make stop-server` from another WSL terminal to end the demo and close its windows.
+
+### Link boundaries
+
+- The HTTP server binds to IPv4 loopback and serves a fixed page, assets, status and one signed release per listener. GET requests never ask Strata to act. Each button sends a body-free POST to its own origin. Strata checks the exact Host, Origin, session token, action and profile state. It accepts no web-supplied paths, URLs, keys, permissions or commands.
+- Installation downloads from the listener's fixed loopback address without redirects or proxies. The selected profile verifies the signature, contents, platform and expected release digest before showing the native confirmation. Opening rechecks the installed copy. Native grants remain in the Strata toolbar.
+- This is a single-user development service. Same-origin checks protect the browser flow. Local processes can also contact loopback and read the demo page. There is no public server, system URL handler or protection against other software running as your user.
+
 ## Profile and keys
 
 - `STRATA_PROFILE` defaults to `~/.local/share/strata`. It holds `apps/<id>.strata` and a single trusted public key in `trust/local.pub`. A new profile starts without trust. Tests create separate profiles and disposable developer keys.
@@ -39,4 +56,4 @@ The archive contains `app.toml`, `index.html`, listed local JS/CSS resources, an
 
 Installation links a fully written temporary file into the app directory without replacing existing files. The browser reads UI bytes directly from the archive. After Rattle approval it writes only the selected executable to a private temporary directory under a fixed name and removes it after the job. A shared lock on the installed copy prevents removal during native execution.
 
-Only trusted local apps are supported. Signatures authenticate the publisher and file contents. They cannot establish that code is safe. Native programs have the user's filesystem and process permissions, including potential access to developer files. No OS sandbox, URL installation, key rotation service or public SDK is provided.
+Only trusted local apps are supported. Signatures authenticate the publisher and file contents. They cannot establish that code is safe. Native programs have the user's filesystem and process permissions, including potential access to developer files. No OS sandbox, arbitrary remote installation, key rotation service or public SDK is provided.

@@ -2,9 +2,9 @@
 
 Strata combines a web UI with optional native computation. Strata Browser displays the app. Strata Runtime checks native launch requests in Rattle.
 
-## Planned distribution and launch
+## Distribution and launch roadmap
 
-Opening a link never runs native code. Installation and native access are separate user decisions.
+Opening a link only displays a page. The prototype supports local links and separate native grants. Public distribution and OS isolation are planned.
 
 ```mermaid
 flowchart LR
@@ -14,7 +14,7 @@ flowchart LR
         Package -->|Publishes a link| User["User chooses Install"]
         User --> Check["Strata downloads the app<br/>and checks its signature,<br/>integrity and platform<br/>compatibility"]
         Check -->|Fail| Reject["Reject package"]
-        Check -->|Pass| Local["Install locally"]
+        Check -->|Pass| Local["Confirm installation<br/>in Strata"]
     end
     subgraph Run["2 · Execution"]
         direction TB
@@ -33,7 +33,7 @@ flowchart LR
 
 ## Run the current prototype
 
-The [local installer](docs/packages.md) verifies signed packages and platform compatibility. Only trusted apps are supported. Link downloads and OS isolation are planned. Rattle stage 0 runs without program proofs.
+Use only trusted apps. Native programs run with your Linux user permissions. Rattle stage 0 runs without program proofs.
 
 ```sh
 cd ~/github/strata
@@ -43,7 +43,9 @@ make test
 make test-browser
 ```
 
-Build [Pressure Lab](examples/pressure-lab/README.md) separately with `make publisher` once and `make package`. Choose **Install package…** → `dist/pressure-lab-1.0.0.strata` → **Review package** → **Install** → **Open**. Web runs immediately. Enable **Native CPU** and **Native GPU** to compare all modes. [Pore Volume](examples/pore-volume/README.md) remains bundled.
+Build [Pressure Lab](examples/pressure-lab/README.md) with `make publisher` once and `make package`. Run `make serve` for two [demo libraries](docs/packages.md#try-local-links) on localhost. Try [Open](http://localhost:8787/pressure-lab) or [Install](http://localhost:8788/pressure-lab). Stop with `make stop-server`.
+
+For the regular library, choose **Install package…** in `make browser` and select `dist/pressure-lab-1.0.0.strata`. [Pore Volume](examples/pore-volume/README.md) remains bundled.
 
 | Target | Status |
 | --- | --- |
