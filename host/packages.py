@@ -14,6 +14,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from .imports import valid_schema
 from .storage import Storage
 from .targets import ADAPTERS, TARGETS, LaunchError, native_target
 
@@ -36,9 +37,14 @@ def require(condition, message):
 
 def contents(manifest, target):
     """Validate the manifest before using any name as a path."""
-    require(isinstance(manifest, dict) and set(manifest) == {
+    require(isinstance(manifest, dict) and set(manifest) - {"save", "actions"} == {
         "id", "title", "version", "resources", "protocol", "modes"
     }, "Invalid manifest fields.")
+    if "save" in manifest:
+        require(valid_schema(manifest["save"]), "Invalid save schema.")
+    if "actions" in manifest:
+        require(type(manifest["actions"]) is int and manifest["actions"] == 1,
+                "Unsupported native action contract.")
     app_id, title = manifest["id"], manifest["title"]
     require(NAME.fullmatch(app_id) and app_id != "library", "Invalid application ID.")
     require(isinstance(title, str) and 1 <= len(title) <= 60 and title.isprintable()
@@ -55,8 +61,11 @@ def contents(manifest, target):
     require(isinstance(modes, dict) and modes, "No native modes declared.")
     for name, mode in modes.items():
         require(NAME.fullmatch(name) and isinstance(mode, dict)
-                and set(mode) == {"requires", "variants"}
+                and set(mode) - {"label"} == {"requires", "variants"}
                 and mode["requires"] in ("cpu", "gpu"), "Invalid mode or permission.")
+        label = mode.get("label", name)
+        require(isinstance(label, str) and 1 <= len(label) <= 64 and label.strip() == label
+                and label.isprintable(), "Invalid mode label.")
         variants = mode["variants"]
         require(isinstance(variants, dict) and set(variants) <= TARGETS, "Unknown platform.")
         require(target in variants, f"No {name} variant for {target}.")
@@ -137,6 +146,10 @@ class Store:
     def path(self, app_id):
         require(NAME.fullmatch(app_id), "Invalid app ID.")
         return self.apps / (app_id + ".strata")
+
+    def instance(self, key):
+        info = self.path(key).lstat()
+        return info.st_dev, info.st_ino, info.st_ctime_ns
 
     def verify(self, raw):
         require(self.trust.is_file(), "No local publisher is trusted in this profile.")

@@ -10,9 +10,9 @@ MAX_ROWS = 64
 CAPABILITIES = {"cpu": 1, "gpu": 2}
 ERRORS = {
     64: "Invalid launch request.",
-    65: "CPU access denied. Enable Native CPU in the toolbar.",
+    65: "CPU access denied.",
     66: "Request exceeds the runtime input limit.",
-    67: "GPU access denied. Enable Native GPU in the toolbar.",
+    67: "GPU access denied.",
     68: "Unsupported app mode.",
     69: "No app build for {target}.",
     70: "No runtime adapter for {target}.",
