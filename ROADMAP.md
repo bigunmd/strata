@@ -29,7 +29,7 @@ The [Python host](host/launcher.py) verifies the package and starts the approved
 
 ## Jobs and isolation
 
-- [ ] Add progress and cancellation to [native jobs](host/jobs.py). Reopen a tab to the same job ID. Cancelling stops the process, frees resources and allows another run.
+- [x] [Monitor and stop native tasks](examples/pressure-lab/tests/browser_tasks.py). Reopen the same job, stop the process group, release the package and run again. [Test startup and completion races](examples/pressure-lab/tests/test_jobs.py).
 - [ ] Before running untrusted third-party code, enforce Linux filesystem and network isolation plus CPU, memory, disk and time limits. Test direct OS access outside the storage API. Refuse launch when enforcement is unavailable.
 - [ ] Evaluate GPU access separately. Keep untrusted GPU jobs disabled until device access, resource limits and cleanup on cancellation are demonstrably enforced.
 

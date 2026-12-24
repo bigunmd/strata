@@ -66,6 +66,12 @@ The host submits `[4, slot, length_lo, length_mid, length_hi]` followed by EOF. 
 
 ## Lifetime and isolation
 
-The browser window retains the latest v2 job per app in memory and accepts one active v2 job at a time. Closing a tab destroys its WebKit view and resets grants for future launches. A running native job keeps its original authorization. Reopening retrieves the same ID, inputs, progress and result. In a comparison only the currently executing native job survives tab closure. The tab owns the Web Worker and remaining comparison queue. Closing the whole window discards the session, and Python may wait for an already running subprocess to finish. There is no durable job store.
+The window keeps one active native task and the latest job per app in memory. **Tasks** shows the newest one from either the app or the library. Its timer includes admission and cleanup. Progress comes from valid numeric `fraction` events in [0, 1]. Until one arrives the bar pulses. A reported 100% does not complete the job. Strata waits for the process exit and result.
+
+Closing a tab destroys its WebKit view and resets future grants. Reopening retrieves the same task ID, inputs, progress and result. The tab owns the Web Worker and the rest of the comparison queue. Closing the window stops the active native task and waits for cleanup. There is no durable job store.
+
+**Stop** targets a job ID in this window. The [Linux adapter](../host/linux_process.py) starts each admission or app process in a separate session. The worker checks for cancellation before spawn and while draining both output streams. It signals only its own process group with SIGKILL before reaping the leader. This is a forced stop. A task that has already completed in the worker keeps its outcome even if GTK has not displayed it yet. The [job controller](../host/jobs.py) reports cancellation after releasing the package lock and temporary executable, discards partial output and ignores late events. Cancelling also retires unused launches in the action.
+
+Process groups cover ordinary children in the same group. They cannot contain programs that detach into another session. Stopping cannot undo file writes or guarantee when a device driver will reclaim every GPU resource.
 
 The executable and local app files must be trusted. This is a launch policy, with no OS sandbox, syscall restrictions, process resource quotas or device isolation. A GPU grant authorizes a CUDA helper that also runs host code. Direct execution outside Strata bypasses the gate. Only trusted local files and the [loopback demo](packages.md#try-local-links) are supported.

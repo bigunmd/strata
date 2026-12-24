@@ -14,6 +14,8 @@ Open **App library** to review and revoke grants on the app card. **Return to ta
 
 Older signed apps such as Pressure Lab 1.0 and 1.1 require tab grants before enabling native buttons. Use **Native access…** in their tab. Earlier packages may still refer to the old switches. Only apps using the new action contract can scope a single grant to a multi-mode comparison.
 
+Use **Tasks** to [return to or stop a native calculation](runtime.md#lifetime-and-isolation). Stopping a comparison retires its one-time approval. For earlier packages without action tickets it also clears the tab grants to block queued launches. Their UI may label the stopped mode as failed.
+
 ## App storage
 
 **App library** counts the installed archive and two records by file length. Hover over each size for exact bytes. The total excludes filesystem overhead, temporary files, browser resources and driver caches. **Clear cache** leaves saved data intact.
@@ -41,7 +43,7 @@ make package        # build the example separately from the browser
 make browser        # no example package is preinstalled
 ```
 
-The output is `dist/pressure-lab-1.2.0.strata`. An identical rebuild reuses the file. For changed contents, bump the app version or choose a new output directory. The general packing command for an already built app is:
+The output is `dist/pressure-lab-1.3.0.strata`. An identical rebuild reuses the file. For changed contents, bump the app version or choose a new output directory. The general packing command for an already built app is:
 
 ```sh
 .toolchain/uv-dist/bin/uv run --locked --offline python -m scripts.package \

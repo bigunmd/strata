@@ -1,10 +1,14 @@
 # Pressure Lab
 
-Build independently with `make publisher` once and `make package`. In `make browser`, [install the signed package](../../docs/packages.md) from `dist/pressure-lab-1.2.0.strata`. Open it in the app library or use `strata://pressure-lab` after installation. With no save, the initial simulation runs in a JavaScript Web Worker with no native grants. Adjust either well, the grid or the step count. Choose **Run** on one row or **Compare available modes**. In the Strata dialog select CPU, GPU or both, then **Allow once** or **Allow until tab closes**. **Web only** keeps the comparison local to the worker. Review or revoke access through **App library**. Each comparison runs sequentially, starting with Web. Changing an input clears measurements.
+Build independently with `make publisher` once and `make package`. In `make browser`, [install the signed package](../../docs/packages.md) from `dist/pressure-lab-1.3.0.strata`. Open it in the app library or use `strata://pressure-lab` after installation. With no save, the initial simulation runs in a JavaScript Web Worker with no native grants. Adjust either well, the grid or the step count. Choose **Run** on one row or **Compare available modes**. In the Strata dialog select CPU, GPU or both, then **Allow once** or **Allow until tab closes**. **Web only** keeps the comparison local to the worker. Review or revoke access through **App library**. Each comparison runs sequentially, starting with Web. Changing an input clears measurements.
 
 Hover over the map for pressure in bar. The timeline replays sixteen measured snapshots. The initial frame is illustrative. Intermediate images are quantized to 160 × 80, the final field uses every computed cell. Playback does not delay the solver.
 
-To test reattachment, select 1024 × 512 and 16,384 steps, start **CPU · 1 thread**, and close the tab with **×** while it runs. The browser shows the job ID and progress. Click **Reopen Pressure Lab**. The job continues without another launch, with new launches requiring permission again. Restored jobs show host time marked with an asterisk and no speed ratio. The window must stay open.
+## Stop or resume a native task
+
+1. Select 1024 × 512 and 32,768 steps. Choose **Run** on **CPU · 1 thread** and allow once.
+2. Open **Tasks**. Close the app tab with **×**. The same task continues. From **App library** choose **Tasks → Return to app** to reattach. Reopening resets permissions for new launches. Restored jobs show host time marked with an asterisk and no speed ratio.
+3. Choose **Stop** while the task runs. Wait for **Stopped**, then try a smaller grid. The cancelled run has no final field or timing. For a comparison, Stop during a native mode also skips remaining modes. The Web Worker belongs to the page and does not appear as a native task.
 
 ## Save a scenario
 
