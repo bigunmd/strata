@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="452" height="452" viewBox="0 0 452 452" role="img" aria-labelledby="title">
+  <title id="title">Strata</title>
+  <rect width="452" height="452" rx="89" fill="#000e33"/>
+  <g transform="scale(1.036697 1)">
+    <path fill="#027366" d="M69 211V176L177 164 354 230Q369 235 369 249V263L245 287 83 229Q69 224 69 211Z"/>
+    <path fill="#76fbb5" d="M69 211V155Q69 131 88 117L144 82Q165 68 190 68H353Q366 68 366 81V128Q366 142 352 145C292 156 185 177 121 194Q68 207 71 219Q69 216 69 211Z"/>
+    <path fill="#08dfbe" d="M366 240Q369 243 369 250V296Q369 321 350 334L292 370Q274 383 249 383H86Q72.5 383 72.5 370V327Q72.5 312 86 308L218 277C281 265 337 252 355 247Q365 244 366 240Z"/>
+  </g>
+</svg>

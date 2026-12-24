@@ -35,6 +35,10 @@ test: all echo pressure python-env
 	$(PY) -m unittest discover -s tests -v
 	$(PY) -m unittest discover -s examples/pressure-lab/tests -v
 
+.PHONY: icons
+icons: python-env
+	$(PY) -m scripts.icons
+
 .PHONY: browser test-browser
 browser: all python-env
 	$(PY) -m browser
