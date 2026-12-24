@@ -2,7 +2,11 @@
 body {margin:0; background:#eef3f6; color:#173447; font:15px Lato,sans-serif; font-variant-numeric:tabular-nums}
 main {max-width:1240px; margin:auto; padding:18px 3% 22px}
 header,.bar,.line,.scale,.timeline,.choices {display:flex; align-items:center; gap:12px}
-header {margin:0 0 15px}
+header {margin:0 0 15px; flex-wrap:wrap}
+.scenario {display:flex; gap:8px}
+.scenario button {padding:10px 14px; font-size:14px}
+#save {background:#08786e; color:white}
+#saveState.error {color:#a32d19}
 h1,h2,p {margin:0}
 h1 {font-size:25px; letter-spacing:-.6px}
 h2 {font-size:17px}

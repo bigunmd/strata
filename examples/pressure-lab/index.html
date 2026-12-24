@@ -14,8 +14,12 @@
     <path stroke="#5cdbdc" d="M7 27Q14 18 21 27T33 27"/>
    </g>
   </svg>
-  <div><h1>Pressure Lab</h1><p>Two-well diffusion · Educational model</p></div>
-  <div id="status" role="status">Preparing Web Worker…</div>
+  <div><h1>Pressure Lab</h1><p id="saveState" role="status">Checking local storage…</p></div>
+  <div id="status" role="status">Preparing…</div>
+  <div class="scenario">
+    <button id="load" disabled title="Restore the last saved grid, steps and pressures">Load</button>
+    <button id="save" disabled title="Replace the saved settings in this library">Save scenario</button>
+  </div>
 </header>
 <div class="layout">
   <section class="map">
@@ -69,5 +73,6 @@
 </main>
 <script id="solver" type="text/plain"><!-- include worker.js --></script>
 <script><!-- include map.js --></script>
+<script><!-- include scenario.js --></script>
 <script><!-- include lab.js --></script>
 </html>

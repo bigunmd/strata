@@ -47,7 +47,7 @@ class PackageTests(unittest.TestCase):
         ]
         for old, new in [(b"linux-x86_64", b"macos-aarch64"), (b"pressure-one", b"../wrong"),
                          (b'protocol = 2', b'protocol = 99'), (b'"cpu"', b'"other"'),
-                         (b'"1.0.0"', b'"latest"'), (b'"pressure-lab"', b'"../bad"')]:
+                         (self.app.manifest["version"].encode(), b"latest"), (b'"pressure-lab"', b'"../bad"')]:
             bad.append(dict(files, **{"app.toml": manifest.replace(old, new)}))
         for data in bad:
             with self.assertRaises(PackageError):

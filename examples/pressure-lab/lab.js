@@ -52,6 +52,7 @@ function updateRows(){
         values.forEach((value,i)=>row.cells[i+1].textContent=value);
         row.cells[5].className=verified?'good':values[4]==='Mismatch'?'bad':'';
     }
+    $('save').disabled=$('load').disabled=busy || !storageEnabled;
     $('compare').disabled=busy;
     $('compare').textContent=grants.cpu||grants.gpu?'Compare available modes':'Run Web Worker';
     $('permission').textContent=grants.cpu&&grants.gpu?
@@ -174,18 +175,22 @@ async function runModes(list,resume=null){
         const ok=list.slice(1).every(k=>results[k].diff<=tolerance);
         status(ok?list.length+' modes · Fields match':'Field mismatch',!ok);
     }
-    if(finalField && !resume) replay();
+    if(finalField && !resume) { cachePreview(); replay(); }
 }
 
 window.onStrataResult=data=>{
+    if(data.storage) {received(data.storage); return;}
     if(data.permissions){grants=data.permissions; updateRows();}
     else if('restore' in data){
+        storageEnabled=data.storageAPI===1;
+        note(storageEnabled?'Reopened job - load a save when ready':'Storage unavailable in this browser');
         const job=data.restore;
         if(job){
             const settings=job.input.trim().split(' ');
             ['width','steps','high','low'].forEach((id,i)=>$(id).value=settings[i]);
             runModes([job.mode],job);
-        }else runModes(['web']);
+        }else if(storageEnabled) loadScenario(true);
+        else runModes(['web']);
     }else native(data);
 };
 
@@ -202,8 +207,11 @@ for(const key of ids){
 }
 for(const el of params) el.oninput=()=>{
     results={}; resetMap(); updateRows();
+    if(storageEnabled) note('Unsaved changes');
     status('Settings changed · Ready');
 };
+$('save').onclick=saveScenario;
+$('load').onclick=()=>loadScenario();
 $('compare').onclick=()=>runModes(ids.filter(allowed));
 resetMap();
 updateRows();
