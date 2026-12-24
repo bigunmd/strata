@@ -33,6 +33,7 @@ class Releases:
                              option=field)
 
     def check(self, app, tab=None, action="review"):
+        require(not app.local_trust, "Only this file was approved. Review other releases locally.")
         url = app.manifest.get("updates")
         key = app.manifest["id"]
         require(url, "This app has no signed update source.")

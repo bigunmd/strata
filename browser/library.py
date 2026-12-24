@@ -9,7 +9,9 @@ from host.access import Access
 from .permissions import describe, isolation_notice
 from host.storage import Storage, quota
 from host.recovery import Recovery
-from host.key_policy import KeyPolicy
+from host.key_policy import KeyPolicy, bounded
+from host.signatures import MAX_TRUST, V2
+from host.packages import MAGIC, require
 from .data import DataControls
 from .releases import Releases
 
@@ -128,14 +130,20 @@ class Library(Gtk.ScrolledWindow):
         info.add(label(title, "name"))
         detail = f"strata://{key}"
         if app:
-            detail += f"   ·   v{manifest['version']}   ·   Verified local publisher"
+            status = "Approved file only" if app.local_trust else "Verified local publisher"
+            detail += f"   ·   v{manifest['version']}   ·   {status}"
         active = self.window.jobs.active == key
         if active:
             detail += "   ·   Job running"
         info.add(label(detail, "hint"))
-        if app and app.cert:
-            signer = label(app.signing, "hint")
-            signer.set_tooltip_text(f"Publisher: {app.publisher_id}\nRelease key pair: {app.cert.fingerprint}")
+        if app and (app.cert or app.local_trust):
+            signer = label(f"{app.signing}   ·   {app.publisher}", "hint")
+            tooltip = f"Publisher: {app.publisher_id}"
+            if app.cert:
+                tooltip += f"\nRelease key pair: {app.cert.fingerprint}"
+            if app.local_trust:
+                tooltip += "\nRemoving this app clears approval. Other releases require a new review."
+            signer.set_tooltip_text(tooltip)
             info.add(signer)
         row.pack_start(info, True, True, 0)
         if app:
@@ -213,7 +221,7 @@ class Library(Gtk.ScrolledWindow):
                 revoke.set_tooltip_text("Remove saved and temporary access in all tabs for future launches")
                 self.revoke_buttons[key, cap] = revoke
                 grants.add(revoke)
-        if app and manifest.get("updates"):
+        if app and not app.local_trust and manifest.get("updates"):
             def check():
                 try:
                     self.releases.check(app)
@@ -276,18 +284,26 @@ class Library(Gtk.ScrolledWindow):
         dialog.connect("response", selected)
         dialog.show_all()
 
-    def confirm(self, question, description, action, accept, done=None, option=None):
+    def confirm(self, question, description, action, accept, done=None, option=None, *, consent=None):
         dialog = Gtk.MessageDialog(transient_for=self.window, modal=True, text=question,
                                    secondary_text=description, message_type=Gtk.MessageType.QUESTION)
         dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, action, Gtk.ResponseType.ACCEPT)
         if option is not None:
             dialog.get_message_area().add(option)
+        if consent is not None:
+            dialog.set_property("message-type", Gtk.MessageType.WARNING)
+            dialog.get_message_area().add(consent)
+            dialog.set_response_sensitive(Gtk.ResponseType.ACCEPT, False)
+            consent.connect("toggled", lambda item: dialog.set_response_sensitive(
+                Gtk.ResponseType.ACCEPT, item.get_active()))
         dialog.set_destroy_with_parent(True)
         dialog.set_default_response(Gtk.ResponseType.CANCEL)
 
         def respond(widget, response):
             status = "cancelled"
             if response == Gtk.ResponseType.ACCEPT:
+                if consent is not None and not consent.get_active():
+                    return
                 try:
                     status = accept()
                 except (LaunchError, OSError) as exc:
@@ -305,11 +321,57 @@ class Library(Gtk.ScrolledWindow):
 
     def review(self, path):
         try:
-            candidate = self.store.inspect(path)
+            raw = self.store.read_file(path)
+            try:
+                candidate = self.store.verify(raw)
+            except LaunchError as exc:
+                if not raw.startswith((MAGIC, V2)):
+                    raise
+                companion = path.with_name(path.name + ".pub")
+                if companion.exists():
+                    return self.review_external(raw, companion)
+                self.confirm(str(exc),
+                             "This file might be damaged or signed by another publisher. "
+                             "Only continue if you have a separate public key and can verify its fingerprint.",
+                             "Choose public key…", lambda: self.choose_public(raw, path.parent))
+                return
             if candidate.cert and self.store.path(candidate.manifest["id"]).exists():
                 self.releases.review(candidate, path.name)
             else:
                 self.review_candidate(candidate)
+        except (LaunchError, OSError) as exc:
+            self.window.notice(str(exc))
+
+    def choose_public(self, raw, folder):
+        dialog = Gtk.FileChooserDialog(title="Choose a publisher public key", transient_for=self.window,
+                                       modal=True, action=Gtk.FileChooserAction.OPEN)
+        dialog.set_destroy_with_parent(True)
+        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Check signature", Gtk.ResponseType.ACCEPT)
+        dialog.set_local_only(True)
+        files = Gtk.FileFilter()
+        files.set_name("Publisher public keys (*.pub)")
+        files.add_pattern("*.pub")
+        dialog.add_filter(files)
+        dialog.set_current_folder(str(folder))
+
+        def selected(widget, response):
+            filename = widget.get_filename()
+            widget.destroy()
+            if response == Gtk.ResponseType.ACCEPT and filename:
+                self.review_external(raw, Path(filename))
+
+        dialog.connect("response", selected)
+        dialog.show_all()
+
+    def review_external(self, raw, path):
+        try:
+            require(path.suffix == ".pub", "Choose a public .pub file.")
+            candidate = self.store.local_candidate(raw, bounded(path, MAX_TRUST))
+            key = candidate.manifest["id"]
+            require(key not in REGISTRY["apps"] and not self.store.path(key).exists(),
+                    "This app ID is in use. A different publisher cannot replace an installed app. "
+                    "Use a separate profile to keep both installations.")
+            self.review_candidate(candidate)
         except (LaunchError, OSError) as exc:
             self.window.notice(str(exc))
 
@@ -327,13 +389,27 @@ class Library(Gtk.ScrolledWindow):
                 "Installation grants no native access. You choose when to allow execution.\n"
                 + isolation_notice("gpu" in access))
 
-        if candidate.cert:
+        consent = None
+        if candidate.local_trust:
+            require(not origin, "Local approval is unavailable for downloads.")
+            fingerprint = candidate.publisher_id
+            text = (f"{app['title']}  ·  {app['id']}  ·  v{app['version']}  ·  {size(len(candidate.raw))}\n"
+                    f"{candidate.signing}  ·  {native_target()}\n\n"
+                    "The signature matches the supplied key. Its owner is unknown. "
+                    "A malicious app could misuse your data. Check this publisher fingerprint "
+                    "through a separate trusted channel. Cancel if unsure.\n\n"
+                    f"SHA-256\n{fingerprint[:32]}\n{fingerprint[32:]}\n\n"
+                    "Only this file will be approved until removal. Other releases and apps "
+                    "stay blocked. Native access starts off.\n"
+                    f"{modes}\n\n" + isolation_notice("gpu" in access))
+            consent = Gtk.CheckButton(label="I verified the fingerprint and trust this file")
+        elif candidate.cert:
             text += f"\n\n{candidate.signing}\nRelease keys: {candidate.cert.fingerprint}"
         if rotation:
             text += "\nThis approves newer signing keys for this app and retires earlier generations."
 
         def install():
-            if rotation:
+            if rotation or candidate.local_trust:
                 self.store.install(candidate, REGISTRY["apps"], approval=candidate.identity)
             else:
                 self.store.install(candidate, REGISTRY["apps"])
@@ -344,7 +420,10 @@ class Library(Gtk.ScrolledWindow):
         action = "Install and open" if origin else "Install"
         if rotation:
             action = "Approve keys and install"
-        self.confirm(f"Install {app['title']}?", text, action, install, done)
+        if candidate.local_trust:
+            self.confirm("Install from an unknown publisher?", text, "Install this file", install, consent=consent)
+        else:
+            self.confirm(f"Install {app['title']}?", text, action, install, done)
 
     def remove(self, app):
         key = app.manifest["id"]
@@ -386,6 +465,8 @@ class Library(Gtk.ScrolledWindow):
         details = (f"Remove the installed package ({size(usage.package)}), cache ({size(usage.cache)}) "
                    "and remembered access. All tabs for this app close and lose unsaved edits. "
                    "The original file stays in place.")
+        if app.local_trust:
+            details += " This also clears approval for this file."
         if backup:
             details += (f"\n\nThis also deletes the recovery copy ({size(backup)}) and its older save. "
                         "Restore or export any needed version first.")

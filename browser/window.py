@@ -279,7 +279,9 @@ class Browser(Gtk.Window):
                 saved = set()
             else:
                 with self.store.use(app_id) as installed:
-                    manifest = installed.manifest
+                    manifest = installed.manifest.copy()
+                    if installed.local_trust:
+                        manifest.pop('updates', None)
                     html = installed.html()
                     identity = installed.identity
                     instance = self.store.instance(app_id)
