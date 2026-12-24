@@ -53,7 +53,7 @@ def links(markdown, source, config, *, absolute=False):
                 return match[0]
             path = target.relative_to(DOCS).as_posix()
             if path.endswith(".md"):
-                path = "" if path == "index.md" else path.removesuffix(".md") + "/"
+                path = path.removesuffix("index.md") if target.name == "index.md" else path.removesuffix(".md") + "/"
             url = urljoin(config.site_url, path)
         elif relative == CONTRACT:
             url = urljoin(config.site_url, CONTRACT) if absolute else os.path.relpath(DOCS / CONTRACT, source.parent)

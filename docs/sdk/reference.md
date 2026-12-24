@@ -21,7 +21,7 @@ requires = "cpu"
 variants.linux-x86_64 = "square"
 ```
 
-- `sdk` selects the development contract. `protocol` selects browser messaging. `actions` selects the consent API. All three are integers. The SDK rejects missing or incompatible versions. The browser still loads earlier protocol 2 packages without `sdk`. Older browsers may reject the new field.
+- `sdk` selects the development contract. `protocol` selects browser messaging. `actions` selects the consent API. All three are integers. The SDK rejects missing or incompatible contract versions. The browser still loads earlier protocol 2 packages without `sdk`. Older browsers may reject the new field.
 - `version` identifies the app release. Use three decimal components of one to six digits each. Changed package bytes need a new version when the output exists. A replacement installation needs fresh grants.
 - App and mode IDs match `[a-z][a-z0-9-]{0,62}`. Avoid `library` and bundled app IDs. Titles contain 1–60 printable characters. An optional mode label contains 1–64. Avoid surrounding whitespace.
 - The v1 builder compiles one CPU mode. The variant value is the binary name, never a path. Use 1–81 lowercase letters, digits, underscores and hyphens with an alphanumeric first character. Strata resolves the signed variant.
@@ -77,6 +77,27 @@ button.onclick = () => {
 | `strata-progress` | Listen on `window`. The event's `detail` is a native progress object. Progress is optional. Wait for the result promise even at 100%. |
 
 Strata controls [permission lifetimes](../packages.md#native-permissions), installation identity and [storage location](../packages.md#app-storage). Preview storage disappears when the window closes. Handle rejected promises by `error.code`. `INPUT` means invalid arguments, `UNAVAILABLE` missing API, `BUSY` an outstanding page action, `DENIED` user refusal, `STOPPED` cancellation, `NATIVE` a host or process error and `STORAGE` a record error. Present messages as text. Keep Web usable.
+
+## Updates
+
+Add a signed [HTTPS update channel](../releases.md#updates) and use the current bridge. Check `(await Strata.ready).updates` first. The optional `version` field identifies the running release. Older packages without a channel continue to work.
+
+```js
+const check = document.querySelector("#check");
+const review = document.querySelector("#review");
+const note = document.querySelector("#notice");
+Strata.ready.then(info => { check.disabled = !info.updates; });
+check.onclick = async () => {
+    try {
+        const report = await Strata.checkForUpdates();
+        review.hidden = report.status !== "available";
+        note.textContent = report.status + " " + (report.version || "");
+    } catch (error) { note.textContent = error.message; }
+};
+review.onclick = () => Strata.requestUpdate().catch(e => { note.textContent = e.message; });
+```
+
+Call these methods only from explicit user actions. Neither takes a URL, path, grant or command. `checkForUpdates()` requests a download for comparison and returns `{status, version}` with `current`, `available` or `cancelled`. The version may be null after cancellation. `requestUpdate()` requests a fresh check and a native review. It can return `current` or `cancelled`. Successful installation closes the old tab, so save edits before requesting a review. Handle `UPDATE`, `UNAVAILABLE` and `BUSY` errors. See [Square Lab](../apps/square-lab/index.md) for both paths.
 
 ## Rattle process and test cases
 

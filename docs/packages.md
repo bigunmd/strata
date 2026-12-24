@@ -4,7 +4,7 @@
 
 Open **☰ → App library → Install package…**, choose a local `.strata` file, and select **Review package**. Confirm the app name, version, local publisher fingerprint, target and possible native permissions. **Install** saves a copy. **Open** loads its web UI. Installation grants no native access. Only Strata’s native dialog can grant CPU or GPU execution.
 
-**App library → Remove** asks for confirmation. Wait for any native job to finish first. Review the sizes before removing the installed copy, cache and last job result. Saved data stays by default. **Also delete saved data** requires a second confirmation. The original file and publisher trust record stay intact. Reinstall the same app ID from the same publisher to regain access to saved data with fresh permissions. There is no in-place update.
+**App library → Remove** asks for confirmation. Wait for any native job to finish first. Review the sizes before removing the installed copy, cache and last job result. Saved data stays by default. **Also delete saved data** requires a second confirmation. The original file and publisher trust record stay intact. Reinstall the same app ID from the same publisher to regain access to saved data with fresh permissions. To keep the installation in place, use [a signed HTTPS update](releases.md#updates).
 
 ## Tabs and tasks
 
@@ -92,4 +92,4 @@ The archive contains `app.toml`, `index.html`, listed local JS/CSS resources, an
 
 Installation links a fully written temporary file into the app directory without replacing existing files. The browser reads UI bytes directly from the archive. After Rattle approval it writes only the selected executable to a private temporary directory under a fixed name and removes it after the job. A shared lock on the installed copy prevents removal during native execution.
 
-Only trusted local apps are supported. Signatures authenticate the publisher and file contents. They cannot establish that code is safe. Linux limits the native child separately from the browser and its storage API. The [developer SDK](sdk/quickstart.md) builds single-mode CPU apps with a separate development publisher. Remote installation beyond localhost and key rotation remain out of scope.
+Only applications from a locally trusted publisher are supported. Signatures authenticate the publisher and file contents. They cannot establish that code is safe. Linux limits the native child separately from the browser and its storage API. The [developer SDK](sdk/quickstart.md) builds single-mode CPU apps with a separate development publisher. See [HTTPS installation and updates](releases.md) for trusted distribution. Key rotation remains out of scope.

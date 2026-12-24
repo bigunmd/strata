@@ -12,7 +12,7 @@ Strata is an experimental browser for signed apps that combine a web UI with nat
 
 ## Distribution and launch roadmap
 
-Opening a link only displays a page. The prototype supports local links and separate native grants. Public distribution remains planned.
+Try [Square Lab](https://bigunmd.github.io/strata/apps/square-lab/) with `make release-demo`. Strata supports [HTTPS installs and updates](docs/releases.md) from locally trusted publishers. Opening a link alone grants no access.
 
 ```mermaid
 flowchart LR

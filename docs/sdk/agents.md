@@ -73,6 +73,10 @@ A failed SDK operation exits 1. Branch on `error.code`, never on translated text
 
 Use the [recovery table](reference.md#diagnostics). Preserve failed artifacts and previous releases. Do not bypass signature checks, sandbox requirements or a denied prompt. On completion report changed files, versions, verified digest, tests passed and any checks that could not run.
 
+## Release acceptance
+
+For a project using [updates](reference.md#updates), verify the signed HTTPS channel and release version. Check that cancellation leaves old bytes and data intact. Try the upgrade in a disposable library and confirm that user data survives, grants reset and an older package is rejected. Keep network contact and publication explicit. The host owns all download and replacement dialogs.
+
 ## Context for tools
 
 The docs build exports `llms.txt` for discovery, `llms-full.txt` for a single SDK context and `sdk/v1/contract.json` for automation at the site root. In a checkout, `sdk/strata --json contract` reads the same contract without a web request.

@@ -6,7 +6,7 @@ Prefer Rattle for platform decisions. Move one decision at a time and keep shipp
 
 On Linux x86-64, the [Rattle runtime](runtime/src/main.rt) selects the module and checks protocol, grants and input length. [Stage 0](scripts/build.sh) uses `--unproved`. The [Linux sandbox](docs/linux-sandbox.md) applies after admission. There is no formal verification.
 
-The [Python host](host/launcher.py) verifies the package and starts the approved process. [GTK and WebKit](browser/window.py) display JavaScript apps. [Pressure Lab](examples/pressure-lab/README.md) compares a Web Worker with C++/OpenMP and CUDA. [Signed packages](docs/packages.md) support trusted local apps and a loopback link demo only.
+The [Python host](host/launcher.py) verifies the package and starts the approved process. [GTK and WebKit](browser/window.py) display JavaScript apps. [Pressure Lab](examples/pressure-lab/README.md) compares a Web Worker with C++/OpenMP and CUDA. [Signed packages](docs/packages.md) support trusted apps installed from files or HTTPS.
 
 ## Launch decisions in Rattle
 
@@ -42,7 +42,9 @@ The [Python host](host/launcher.py) verifies the package and starts the approved
 - [x] Define [SDK v1](sdk/v1/contract.json). A standalone [Rattle app](sdk/starter/README.md) builds and runs without browser edits. Unknown SDK versions fail before installation.
 - [x] Build searchable [developer docs](docs/index.md), an [agent workflow](docs/sdk/agents.md) and machine-readable context from one source.
 - [x] Enable [GitHub Pages](https://bigunmd.github.io/strata/). Verify the [first deployment](https://github.com/bigunmd/strata/actions/runs/51593721439), [agent index](https://bigunmd.github.io/strata/llms.txt) and [published contract](https://bigunmd.github.io/strata/sdk/v1/contract.json).
-- [ ] Extend link delivery beyond localhost. Require user confirmation, publisher trust, signature, integrity and platform checks. Failed updates preserve the installed version and data.
+- [x] [Install and update from HTTPS](docs/releases.md). Verify the publisher and platform, confirm the replacement and [preserve data on failure](tests/test_releases.py).
+- [x] Offer hybrid TLS 1.3 key exchange on release downloads with a strict option. [Test classic and hybrid negotiation](tests/test_releases.py).
+- [ ] Plan publisher key rotation, post-quantum package signatures and recovery for incompatible data migrations before broader distribution.
 - [ ] Track [Windows x86-64 and macOS ARM64/x86-64](host/targets.py) separately. Each needs a working Rattle build path, OS adapter and native install, launch, denial and cancellation tests. WSL 2 counts as Linux.
 
 ## Independent GUI experiment

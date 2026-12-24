@@ -38,6 +38,7 @@ plugins:
   - search
 markdown_extensions:
   - tables
+  - attr_list
   - pymdownx.highlight
   - pymdownx.superfences
 hooks:
@@ -46,10 +47,12 @@ nav:
   - Overview: index.md
   - SDK v1:
       - Your first app: sdk/quickstart.md
+      - Square Lab demo: apps/square-lab/index.md
       - Agent workflow: sdk/agents.md
       - API and CLI: sdk/reference.md
   - Strata platform:
       - Setup and runtime: runtime.md
       - Packages and permissions: packages.md
+      - HTTPS releases: releases.md
       - Linux sandbox: linux-sandbox.md
   - Publishing docs: publishing.md
