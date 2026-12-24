@@ -19,10 +19,16 @@ To check the active interpreter and bindings after setup:
 
 ## Launch protocol
 
-1. A registered page can request a mode and input. The browser binds the request to the current app and tab. Only the native toolbar grants CPU and GPU access.
+1. A registered page can request a mode and input. The browser binds the request to the current app and tab. The [GTK dialog](../browser/permissions.py) collects the user’s selection before a calculation starts.
 2. The [host](../host/launcher.py) obtains the actual target and checks for a local runtime adapter. It reads a trusted bundled manifest or locks and rechecks the signed package, including its identity, file inventory and platform compatibility. WSL 2 reports Linux.
 3. The [encoder](../host/selection.py) keeps a private list of file references and sends **all** declared variants to [Rattle](../runtime/src/selection.rt). Rattle matches the exact mode and platform, checks file availability, permission and payload, then returns one row ID or a reason for denial.
 4. Only a successful, well-formed reply can start a process. The host resolves the ID against the same list, rejects foreign or unavailable files and passes the checked bytes without a shell. Installed apps run from a private temporary file under the package lock. The runtime and bundled apps have five-second timeouts. Packaged jobs have a 120-second timeout and stream progress events.
+
+### Native actions
+
+A signed protocol 2 manifest can opt into `actions = 1` and add a display `label` to each mode. The page sends `authorize` with an ordered list of unique native mode IDs and one input string. The host resolves the required capabilities from that manifest. [Access](../host/access.py) binds a fresh ticket to the selected modes, their order, the exact input and one live tab. Each `run` consumes one matching launch. The last launch or `finish` retires the ticket. The host still checks the installation instance and the launcher rechecks package identity. Every native run passes through Rattle.
+
+A tab grant lets the host approve later matching actions without a new prompt. Revocation also removes pending launches for that capability. [The library](packages.md#native-permissions) hides the live tab while managing access. Earlier protocol 2 packages use explicit tab access. Bundled protocol 1 prompts directly on submit.
 
 ### Selection frame 3
 

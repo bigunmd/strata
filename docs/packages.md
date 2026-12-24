@@ -2,9 +2,17 @@
 
 ## Install a trusted local app
 
-Open **App library → Install package…**, choose a local `.strata` file, and select **Review package**. Confirm the app name, version, local publisher fingerprint, target and possible native permissions. **Install** saves a copy. **Open** loads its web UI without native grants. Only the native toolbar can grant CPU or GPU execution.
+Open **App library → Install package…**, choose a local `.strata` file, and select **Review package**. Confirm the app name, version, local publisher fingerprint, target and possible native permissions. **Install** saves a copy. **Open** loads its web UI without native grants. Only Strata’s native dialog can grant CPU or GPU execution.
 
 **App library → Remove** asks for confirmation. Wait for any native job to finish first. Review the sizes before removing the installed copy, cache and last job result. Saved data stays by default. **Also delete saved data** requires a second confirmation. The original file and publisher trust record stay intact. Reinstall the same app ID from the same publisher to regain access to saved data with fresh permissions. There is no in-place update.
+
+## Native permissions
+
+Choose a native calculation to review the app and its modes in a Strata dialog. For comparisons select CPU and GPU separately. **Web only** skips the native part of this comparison. **Allow once** covers the listed launches for this action and input. **Allow until tab closes** remembers selected capabilities for this tab. A GPU grant allows native host code as well as GPU work. There is no OS sandbox.
+
+Open **App library** to review and revoke grants on the app card. **Return to tab** keeps the live page and its edits. Revocation blocks future launches, including remaining modes in a comparison. A process already running can finish. Closing, reloading, switching apps or replacing the package resets access.
+
+Older signed apps such as Pressure Lab 1.0 and 1.1 require tab grants before enabling native buttons. Use **Native access…** in their tab. Earlier packages may still refer to the old switches. Only apps using the new action contract can scope a single grant to a multi-mode comparison.
 
 ## App storage
 
@@ -18,7 +26,8 @@ Open **App library → Install package…**, choose a local `.strata` file, and 
 
 - **Open data folder** opens the selectable path in Windows Explorer on WSL or the Linux file manager. The default is `storage/<publisher fingerprint>/<app id>` inside the profile.
 - **Change location…** selects a local parent folder, for example a mounted drive. Review the full source and destination, then confirm. Only this app's save and cache move into a dedicated `Strata-<app id>-<scope>` child. **Use default** moves them back. Package files, keys, permissions and other apps stay put. Reinstalling with the same publisher keeps the location. Wait for active jobs before using these controls.
-- **Export save…** copies just the current UTF-8 data record to a new file outside managed storage. JSON records get a suggested `.json` name. There is no import yet. Existing files are never overwritten.
+- **Export save…** copies just the current UTF-8 data record to a new file outside managed storage. JSON records get a suggested `.json` name. Existing files are never overwritten.
+- **Import save…** opens a native file chooser for apps with a signed `[save]` schema. Strata checks the data quota, UTF-8 JSON, exact fields, unique keys and integer values before review. Each field declares a list of choices or an inclusive range with a step. See [Pressure Lab](../examples/pressure-lab/app.toml). Confirmation commits the reviewed values atomically to the current data folder, closes this app’s tab and clears its last result. Reopen to load the save. Cancellation or failure preserves both the old record and the live page. No paths or permissions come from the imported file.
 
 Use a trusted local filesystem supporting hard links and atomic rename. The host holds the package lock, copies and verifies the records, switches a profile-local location record, then removes only matching old copies. A process interruption can leave extra copies. Check the active path before cleaning up. A conflicting folder blocks a move. Keep the hidden `.strata-owner` marker and mount path intact. If a drive is unavailable, reconnect it at the same path and choose **Refresh**. Strata will not silently start a new save elsewhere. This protects app API access within a trusted profile. It provides no OS sandbox or protection from local software changing files.
 
@@ -32,7 +41,7 @@ make package        # build the example separately from the browser
 make browser        # no example package is preinstalled
 ```
 
-The output is `dist/pressure-lab-1.1.0.strata`. An identical rebuild reuses the file. For changed contents, bump the app version or choose a new output directory. The general packing command for an already built app is:
+The output is `dist/pressure-lab-1.2.0.strata`. An identical rebuild reuses the file. For changed contents, bump the app version or choose a new output directory. The general packing command for an already built app is:
 
 ```sh
 .toolchain/uv-dist/bin/uv run --locked --offline python -m scripts.package \
@@ -55,7 +64,7 @@ The demo reads the regular profile's trusted public key and checks the local rel
 ### Link boundaries
 
 - The HTTP server binds to IPv4 loopback and serves a fixed page, assets, status and one signed release per listener. GET requests never ask Strata to act. Each button sends a body-free POST to its own origin. Strata checks the exact Host, Origin, session token, action and profile state. It accepts no web-supplied paths, URLs, keys, permissions or commands.
-- Installation downloads from the listener's fixed loopback address without redirects or proxies. The selected profile verifies the signature, contents, platform and expected release digest before showing the native confirmation. Opening rechecks the installed copy. Native grants remain in the Strata toolbar.
+- Installation downloads from the listener's fixed loopback address without redirects or proxies. The selected profile verifies the signature, contents, platform and expected release digest before showing the native confirmation. Opening rechecks the installed copy. The site cannot grant native access.
 - This is a single-user development service. Same-origin checks protect the browser flow. Local processes can also contact loopback and read the demo page. There is no public server, system URL handler or protection against other software running as your user.
 
 ## Profile and keys

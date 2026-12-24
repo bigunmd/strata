@@ -23,9 +23,9 @@ The [Python host](host/launcher.py) verifies the package and starts the approved
 - [x] Preview removal sizes and keep saved data by default. [Test cancellation, deletion and recovery](examples/pressure-lab/tests/browser_saves.py) after reinstall by the same publisher.
 - [x] Show the data path, open the folder and [move one app's records](examples/pressure-lab/tests/test_locations.py) between volumes with a return to default. Keep the location across restarts.
 - [x] [Export a save](examples/pressure-lab/tests/browser_locations.py) to a user-selected new file without cache, keys or permissions.
-- [ ] Import only through a user-selected file. Invalid imports leave the current scenario intact.
-- [ ] Show grants alongside storage on the app card. Revoking CPU or GPU blocks the next matching launch.
-- [ ] Test a permissions flow alongside the current toolbar design. Explain CPU and GPU needs at install time. Ask on first use, with one comparison prompt and separate choices for each capability. Try one-time and session grants, keep Web available after denial, manage grants on the app card and ask again after a package change.
+- [x] [Import a selected JSON save](examples/pressure-lab/tests/browser_consent.py) after schema checks and confirmation. Keep current settings on cancellation and write failures.
+- [x] Show grants on the app card and [revoke remaining launches](examples/pressure-lab/tests/test_import_access.py) without losing the tab.
+- [x] Explain native modes at install time. [Ask once per action or tab](examples/pressure-lab/tests/browser_consent.py), support independent CPU and GPU choices in a single comparison prompt, keep Web available and reset grants on replacement.
 
 ## Jobs and isolation
 

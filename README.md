@@ -6,7 +6,7 @@ Strata is an experimental browser for signed apps that combine a web UI with nat
 
 ![Pressure Lab opens in Strata. After CPU and GPU access is granted, Web Worker, single-threaded CPU, parallel CPU and CUDA produce matching pressure fields.](docs/pressure-lab.gif)
 
-*[Pressure Lab](examples/pressure-lab/README.md) compares a JavaScript Web Worker, C++ on one or more CPU threads (OpenMP), and NVIDIA CUDA. Only the opening pause was trimmed.*
+*[Pressure Lab](examples/pressure-lab/README.md) compares a JavaScript Web Worker, C++ on one or more CPU threads (OpenMP), and NVIDIA CUDA. This earlier recording shows the former permission switches. Only the opening pause was trimmed.*
 
 ## Distribution and launch roadmap
 
@@ -51,7 +51,7 @@ make test-browser
 
 Build Pressure Lab with `make publisher` once and `make package`. Run `make serve` for two [demo libraries](docs/packages.md#try-local-links) on localhost. Try [Open](http://localhost:8787/pressure-lab) or [Install](http://localhost:8788/pressure-lab). Stop with `make stop-server`.
 
-For the regular library, choose **Install package…** in `make browser` and select `dist/pressure-lab-1.1.0.strata`. Try **Save scenario** and check [storage usage](docs/packages.md#app-storage) in **App library**. [Pore Volume](examples/pore-volume/README.md) remains bundled.
+For the regular library, choose **Install package…** in `make browser` and select `dist/pressure-lab-1.2.0.strata`. Choose **Compare available modes** to review [native access](docs/packages.md#native-permissions). Manage saves in **App library**. [Pore Volume](examples/pore-volume/README.md) remains bundled.
 
 | Target | Status |
 | --- | --- |
