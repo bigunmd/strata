@@ -1,0 +1,37 @@
+//! One launch per process. The host supplies a trusted header and the
+//! exact bytes it intends to send to the application. No paths or commands.
+const PROTOCOL: i32 = 1;
+const CPU: i32 = 1;
+const MAX_INPUT: u32 = 1024;
+
+#[unconfined]
+fn main() -> u8 {
+    let version = core::next_byte();
+    let requested = core::next_byte();
+    let granted = core::next_byte();
+    if version == -2 || requested == -2 || granted == -2 {
+        return 74;
+    }
+    if version != PROTOCOL || requested < 0 || granted < 0 {
+        return 64;
+    }
+    // Version 1 supports a single explicit CPU grant. Fail closed on
+    // unknown capabilities, even if the caller supplies a matching grant.
+    if requested != CPU || granted != CPU {
+        return 65;
+    }
+    let mut length = 0u32;
+    loop {
+        let byte = core::next_byte();
+        if byte == -2 {
+            return 74;
+        }
+        if byte == -1 {
+            return if length == 0 { 64 } else { 0 };
+        }
+        if length >= MAX_INPUT {
+            return 66;
+        }
+        length += 1;
+    }
+}
