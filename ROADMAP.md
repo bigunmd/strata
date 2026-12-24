@@ -47,6 +47,7 @@ The [Python host](host/launcher.py) verifies the package and starts the approved
 - [x] [Recover incompatible saves](docs/releases.md#restore-a-version). Confirm a clean start, keep one signed release and restore both versions with their own saves. [Exercise interruptions and disk errors](tests/test_recovery.py).
 - [x] [Rotate release keys](docs/sdk/signing.md) per app and profile with native consent. [Recover from unavailable signing keys](tests/test_signing.py), reset grants and reject retired generations after recovery or reinstall.
 - [x] Prototype [package v2](host/signatures.py) with mandatory Ed25519 and ML-DSA-65 signatures under a separate trust policy. Keep v1 compatible and [test consent in GTK](tests/browser_signing.py).
+- [x] [Approve one signed local file](docs/packages.md#approve-one-local-file) from another publisher after fingerprint review. [Test](tests/test_local_sources.py) exact-file scope and [native consent](examples/pressure-lab/tests/browser_sources.py). Build Pressure Lab with both signatures.
 - [ ] Review the v2 format independently. Design authority replacement, publisher-wide revocation and protection against reverting a complete profile before production use.
 - [ ] Track [Windows x86-64 and macOS ARM64/x86-64](host/targets.py) separately. Each needs a working Rattle build path, OS adapter and native install, launch, denial and cancellation tests. WSL 2 counts as Linux.
 

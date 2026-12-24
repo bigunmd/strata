@@ -1,10 +1,20 @@
-# Strata Package v1
+# Strata packages
 
 ## Install a trusted local app
 
 Open **☰ → App library → Install package…**, choose a local `.strata` file, and select **Review package**. Confirm the app name, version, local publisher fingerprint, target and possible native permissions. **Install** saves a copy. **Open** loads its web UI. Installation grants no native access. Only Strata’s native dialog can grant CPU or GPU execution.
 
-**App library → Remove** asks for confirmation. Wait for any native job to finish first. Review the sizes before removing the installed copy, cache and last job result. The active save stays by default. Removing an installation also discards its [recovery copy](releases.md#restore-a-version) after confirmation. **Also delete saved data** requires a second confirmation. The original file and publisher trust record stay intact. Reinstall the same app ID from the same publisher to regain access to saved data with fresh permissions. To keep the installation in place, use [a signed HTTPS update](releases.md#updates).
+**App library → Remove** asks for confirmation. Wait for any native job to finish first. Review the sizes before removing the installed copy, cache and last job result. The active save stays by default. Removing an installation also discards its [recovery copy](releases.md#restore-a-version) after confirmation. **Also delete saved data** requires a second confirmation. The original file and primary publisher trust record stay intact. Reinstall the same app ID from the same publisher to regain access to saved data with fresh permissions. To keep the installation in place, use [a signed HTTPS update](releases.md#updates).
+
+## Approve one local file
+
+A library may trust a different publisher than the one that built your file. For example, the Square Lab demo does not recognize the Pressure Lab developer key.
+
+1. Choose **Install package…** and select the signed file. Strata checks the primary publisher first. For another publisher it looks beside the file for `<filename>.strata.pub` or offers **Choose public key…**. Only use a public key file.
+2. Check the full publisher SHA-256 fingerprint against an independently authenticated source, such as your own build output. A matching signature alone cannot establish who supplied the key. Anyone who can replace both files could supply a different signed app. Cancel if you cannot confirm the source or do not trust the code.
+3. Check **I verified the fingerprint and trust this file** and choose **Install this file**. Open the app separately. CPU and GPU still require explicit permission.
+
+**Approved file only** covers the exact signed bytes in this profile until removal. Strata rechecks the digest, signatures and signing history on open and native launch. The public verification record stays in `trust/approved/`. The primary key remains unchanged. Invalid signatures, unsigned files, retired keys and conflicting app IDs are rejected. HTTPS and loopback installs cannot use this approval. To change versions, export your save if needed, remove the installation and review the new file. Only a matching publisher and app ID can reuse saved data.
 
 ## Tabs and tasks
 
@@ -52,7 +62,7 @@ make package        # build the example separately from the browser
 make browser        # no example package is preinstalled
 ```
 
-The output is `dist/pressure-lab-1.3.0.strata`. An identical rebuild reuses the file. For changed contents, bump the app version or choose a new output directory. The general packing command for an already built app is:
+The output is `dist/pressure-lab-1.3.0.strata` and its `.pub` companion. An identical rebuild reuses the file. For changed contents, bump the app version or choose a new output directory. The general packing command for an already built app is:
 
 ```sh
 .toolchain/uv-dist/bin/uv run --locked --offline python -m scripts.package \
@@ -60,6 +70,12 @@ The output is `dist/pressure-lab-1.3.0.strata`. An identical rebuild reuses the 
 ```
 
 The browser does not call the packer. Building a package never installs it. The browser can be running throughout the build and install.
+
+### Dual-signed Pressure Lab
+
+With a dedicated [dual SDK publisher](sdk/signing.md), set `STRATA_SDK_HOME` to its signing home and run `make package-dual`. The release signer does not need the offline authority key. The build writes `dist/pressure-lab-1.3.0-dual.strata` and `dist/pressure-lab-1.3.0-dual.strata.pub` and prints the publisher fingerprint. Both signatures are required. The legacy package stays intact.
+
+Try the file in a separate library with `STRATA_PROFILE="$(mktemp -d)" make browser`. The app ID is the same. A distinct publisher has separate storage. Use **Export save…** and **Import save…** for a deliberate transfer.
 
 ## Try local links
 

@@ -35,7 +35,7 @@ Read `app.toml`, `index.html`, `app.js`, `src/main.rt` and `cases.json` together
 
 ## Sign, verify and test
 
-Use an authorized SDK home. Only initialize a publisher when development signing is intended. Keep keys out of the workspace shared with the model, logs, artifacts and commits. Never change a user's normal publisher or library to make a test pass.
+Use an authorized SDK home. Only initialize a publisher when development signing is intended. Keep keys out of the workspace shared with the model, logs, artifacts and commits. Never change a user's normal publisher or library to make a test pass. Leave [local file approval](../packages.md#approve-one-local-file) to the user. Report the independently built publisher fingerprint for comparison.
 
 ```sh
 "$SDK" --json publisher
