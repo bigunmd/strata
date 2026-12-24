@@ -29,7 +29,7 @@ function updateRows(){
         if (key==='multi' && result?.threads) row.cells[0].textContent='CPU · '+result.threads+' threads';
         const values=['—','—','—','—','—'];
         let verified=false;
-        if(result?.error) values[0]='Failed';
+        if(result?.error) values[0]=result.cancelled?'Stopped':'Failed';
         else if(result){
             values[0]=fmt(result.ms)+' ms'+(result.restored?' *':'');
             values[1]=fmt(result.steps*1000/result.ms);
@@ -109,7 +109,13 @@ function web(){
 }
 
 function native(data){
-    if(!current) return;
+    if(!current || current.mode==='web' || (data.id && current.id && data.id!==current.id)) return;
+    if(data.state==='stopping'){status('Stopping native task…'); return;}
+    if(data.state==='cancelled'){
+        current.cancelled=true;
+        current.reject(new Error('Stopped by user'));
+        return;
+    }
     if(data.error) {current.reject(new Error(data.error)); return;}
     if(data.id){
         current.id=data.id;
@@ -151,7 +157,8 @@ async function measure(mode,resume,ticket){
         draw(16);
         status(run.name+' · '+fmt(ms)+' ms'+(resume?' · Restored':''));
     }catch(error){
-        results[mode]={error:error.message};
+        if(run.cancelled) resetMap();
+        results[mode]={error:error.message,cancelled:run.cancelled};
         status(error.message,true);
     }finally{
         current=null;
@@ -185,14 +192,22 @@ async function runModes(list,resume=null){
     $('detail').textContent=resume?'* Restored job. Host elapsed time only. Run again for a comparable UI measurement.':
         'UI gap = longest animation frame interval. Ratios require a matching Web field (within 0.001 bar).';
     try {
-        for(const mode of list) await measure(mode,resume,ticket);
+        for(const mode of list){
+            await measure(mode,resume,ticket);
+            if(results[mode]?.cancelled){
+                $('detail').textContent='Task stopped. Remaining modes skipped. Start a new run when ready.';
+                break;
+            }
+        }
     } finally {
         if(ticket) post({type:'finish',ticket});
     }
     busy=false;
     updateRows();
     const failed=list.find(k=>results[k]?.error);
-    if(failed) status(modes[failed].name+' · '+results[failed].error,true);
+    const stopped=list.find(k=>results[k]?.cancelled);
+    if(stopped) status(modes[stopped].name+' · Stopped');
+    else if(failed) status(modes[failed].name+' · '+results[failed].error,true);
     else if(list.length>1) {
         const ok=list.slice(1).every(k=>results[k].diff<=tolerance);
         status(ok?list.length+' modes · Fields match':'Field mismatch',!ok);

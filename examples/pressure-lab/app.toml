@@ -1,5 +1,5 @@
 id = "pressure-lab"
-version = "1.2.0"
+version = "1.3.0"
 resources = ["app.css", "lab.js", "map.js", "scenario.js", "worker.js"]
 title = "Pressure Lab"
 protocol = 2

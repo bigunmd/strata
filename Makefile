@@ -65,7 +65,7 @@ package: pressure python-env
 
 .PHONY: serve stop-server
 serve: all python-env
-	GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe $(PY) -W ignore::DeprecationWarning:gi.events -m scripts.links dist/pressure-lab-1.2.0.strata examples/pressure-lab/site
+	GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe $(PY) -W ignore::DeprecationWarning:gi.events -m scripts.links dist/pressure-lab-1.3.0.strata examples/pressure-lab/site
 
 stop-server:
 	$(PY) -m scripts.links stop
