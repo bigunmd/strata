@@ -13,10 +13,11 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, WebKit2
 from host import storage
 from host.access import Access
 from .permissions import Prompt
-from host.jobs import Jobs
+from .tasks import Tasks, STATES, STYLE as TASK_STYLE
+from host.jobs import Jobs, LIVE, fraction
 from host.packages import Store
 from .library import Library, STYLE
-from host.launcher import LaunchError, REGISTRY, ROOT, launch, package
+from host.launcher import LaunchError, REGISTRY, ROOT, package
 
 
 class Browser(Gtk.Window):
@@ -33,7 +34,6 @@ class Browser(Gtk.Window):
         self.connect("destroy", self.close_worker)
         self.connected = False
         self.view = None
-        self.busy = False
         self.access = self.prompt = None
         self.writes = 0
 
@@ -48,7 +48,7 @@ class Browser(Gtk.Window):
                             border-radius: 20px; padding: 2px 14px;}
             #toolbar button {background: white; color: #254153; border: none; box-shadow: none;}
             #toolbar button:hover {background: #e8f0f4;}
-        """ + STYLE)
+        """ + STYLE + TASK_STYLE)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style, 600)
         self.layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.add(self.layout)
@@ -68,6 +68,8 @@ class Browser(Gtk.Window):
         self.apps = Gtk.Button(label="App library", relief=Gtk.ReliefStyle.NONE)
         self.apps.connect("clicked", lambda _: self.home())
         tabs.pack_end(self.apps, False, False, 0)
+        self.tasks = Tasks(self)
+        tabs.pack_end(self.tasks.button, False, False, 0)
         self.empty = Gtk.Button()
         self.empty.connect("clicked", lambda _: self.open_app(self.app_id))
         self.empty.set_no_show_all(True)
@@ -91,6 +93,7 @@ class Browser(Gtk.Window):
         self.legacy = Gtk.Button(label="Native access…", no_show_all=True)
         self.legacy.connect("clicked", self.legacy_prompt)
         bar.add(self.legacy)
+        self.layout.pack_start(self.tasks, False, False, 0)
         self.layout.pack_start(self.empty, True, True, 0)
         self.library = Library(self)
         self.library.set_no_show_all(True)
@@ -114,6 +117,7 @@ class Browser(Gtk.Window):
             self.app_id, self.identity = "library", None
         self.jobs.latest.pop(key, None)
         self.jobs.identities.pop(key, None)
+        self.tasks.render()
 
     def home(self):
         if self.view is None:
@@ -130,6 +134,7 @@ class Browser(Gtk.Window):
 
     def close_worker(self, *_):
         self.discard()
+        self.tasks.dispose_timer()
         self.jobs.close()
         self.worker.shutdown(wait=False, cancel_futures=True)
 
@@ -160,9 +165,10 @@ class Browser(Gtk.Window):
         job = self.jobs.latest.get(self.app_id)
         status = ""
         if job:
-            done = job["state"] == "done"
-            fraction = max((e.get("fraction", 0) for e in job["events"]), default=0)
-            state = "Finished" if done else f"Running · {fraction:.0%}"
+            state = STATES[job["state"]]
+            progress = fraction(job)
+            if job["state"] == "running" and progress is not None:
+                state += f" · {progress:.0%}"
             status = f"Native job #{job['id']} · {state}\n\n"
         self.empty.set_label(status + "Reopen " + self.title_text + "  →")
 
@@ -207,13 +213,29 @@ class Browser(Gtk.Window):
             self.ask(modes, approved)
 
     def notify_job(self, app_id, data):
-        if self.library.get_visible() and data.get("state") == "done":
+        state = data.get("state")
+        self.tasks.render()
+        same = app_id == self.app_id and self.jobs.identities.get(app_id) == self.identity
+        if same and state == "stopping" and self.access:
+            self.access.finish()
+            if self.protocol == 2 and not self.access.actions:
+                # Old pages queue raw mode requests, so retire their tab grants on Stop.
+                self.access.tab.clear()
+                self.permissions()
+        if self.library.get_visible() and state and (state == "starting" or state not in LIVE):
             self.library.refresh()
-        if app_id == self.app_id and self.jobs.identities.get(app_id) == self.identity:
+        if same:
             if self.view is not None and self.connected:
                 self.reply(self.view, data)
             elif self.empty.get_visible():
                 self.update_empty()
+
+    def bundled_ready(self, view, event):
+        if view is self.view and event == WebKit2.LoadEvent.FINISHED:
+            self.connected = True
+            job = self.jobs.latest.get(self.app_id)
+            if job:
+                self.reply(view, job)
 
     def open_app(self, app_id):
         if app_id == "library":
@@ -256,6 +278,8 @@ class Browser(Gtk.Window):
         self.view = view
         manager.connect("script-message-received::strata", self.request, view)
         manager.register_script_message_handler("strata")
+        if self.protocol == 1:
+            view.connect("load-changed", self.bundled_ready)
         view.connect("decide-policy", self.policy)
         view.connect("permission-request", self.deny_permission)
         view.connect("context-menu", lambda *_: True)
@@ -343,7 +367,8 @@ class Browser(Gtk.Window):
                         or not isinstance(payload, str) or len(payload.encode()) > 1024):
                     raise ValueError("Invalid request.")
                 capability = self.access.consume(mode, payload, message.get("ticket"))
-                self.jobs.start(self.app_id, mode, payload, capability == "cpu", capability == "gpu", self.identity)
+                self.jobs.start(self.app_id, mode, payload, capability == "cpu", capability == "gpu",
+                                self.identity, title=self.title_text, label=self.access.labels[mode])
             except (ValueError, OSError) as error:
                 reason = str(error) if isinstance(error, ValueError) else "Package unavailable."
                 if isinstance(message, dict) and message.get("type") == "authorize":
@@ -351,10 +376,10 @@ class Browser(Gtk.Window):
                 else:
                     self.reply(view, {"error": reason})
             return
-        if self.busy or not value.is_string():
+        if self.jobs.active or not value.is_string():
             self.reply(view, {"error": "Invalid request or a task is still running."})
             return
-        payload = value.to_string().encode()
+        payload = value.to_string()
 
         def calculate(selected, remember):
             if remember:
@@ -362,25 +387,16 @@ class Browser(Gtk.Window):
             if "cpu" not in selected:
                 self.reply(view, {"error": "CPU access denied."})
                 return
-            self.busy = True
-            job = self.worker.submit(launch, self.app_id, payload, True)
-            job.add_done_callback(lambda done: GLib.idle_add(self.finish, view, done))
+            try:
+                self.jobs.start(self.app_id, None, payload, True, False, None,
+                                title=self.title_text, label="Calculation")
+            except ValueError as error:
+                self.reply(view, {"error": str(error)})
 
         if "cpu" in self.access.tab:
             calculate({"cpu"}, False)
         elif not self.prompt and not self.library.get_visible():
             self.ask(["calculate"], calculate)
-
-    def finish(self, view, job):
-        self.busy = False
-        if view is not self.view:
-            return
-        try:
-            result = job.result()
-            data = {"code": result.returncode, "output": result.stdout.decode(errors="replace")}
-        except LaunchError as error:
-            data = {"error": str(error)}
-        self.reply(view, data)
 
     @staticmethod
     def reply(view, data):

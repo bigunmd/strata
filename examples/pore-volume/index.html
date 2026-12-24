@@ -96,12 +96,22 @@ byId('request').onsubmit = event => {
     window.webkit.messageHandlers.strata.postMessage(cols.value+' '+rows.value+'\n');
 };
 window.onStrataResult = response => {
-    button.disabled = cols.disabled = rows.disabled = false;
+    if (response.input) {
+        [cols.value, rows.value] = response.input.trim().split(' ');
+        preview();
+    }
+    const active = ['starting','running','stopping'].includes(response.state);
+    button.disabled = cols.disabled = rows.disabled = active;
+    if (active) {
+        result.dataset.state = 'running';
+        result.textContent = response.state === 'stopping' ? 'Stopping…' : 'Calculating…';
+        return;
+    }
     const errors = {2:'Enter positive whole numbers without leading zeroes.',
                     3:'Grid exceeds the 4,096-cell limit.', 4:'Input or output failed.'};
     result.dataset.state = response.code === 0 ? 'ok' : 'error';
     result.textContent = response.code === 0 ? response.output.trim()+' L'
-        : response.error || errors[response.code] || 'Calculation failed.';
+        : errors[response.code] || response.error || 'Calculation failed.';
 };
 </script>
 </html>
