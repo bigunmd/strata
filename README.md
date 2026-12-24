@@ -1,10 +1,12 @@
 # Strata
 
-Strata combines a web UI with optional native computation. Strata Browser displays the app. Strata Runtime checks native launch requests in Rattle.
+[![Launch checks in Rattle](https://img.shields.io/badge/Launch_checks-Rattle-08796f)](https://github.com/anthropics/rattle) [![Platform Linux x86-64](https://img.shields.io/badge/Platform-Linux_x86--64-20455d)](docs/runtime.md#setup) [![MIT License](https://img.shields.io/badge/License-MIT-516476)](LICENSE)
+
+Strata is an experimental browser for signed apps that combine a web UI with native CPU and GPU computing. The [Strata Runtime](runtime/src/main.rt) uses [Anthropic Rattle](https://github.com/anthropics/rattle) to check each native launch request against the user's CPU or GPU grant and the input size limit.
 
 ![Pressure Lab opens in Strata. After CPU and GPU access is granted, Web Worker, single-threaded CPU, parallel CPU and CUDA produce matching pressure fields.](docs/pressure-lab.gif)
 
-*One recorded run on a 384 × 192 grid over 8,192 steps. Only the blank opening pause was trimmed. The final results stay on screen for 4.5 seconds.*
+*[Pressure Lab](examples/pressure-lab/README.md) compares a JavaScript Web Worker, C++ on one or more CPU threads (OpenMP), and NVIDIA CUDA. Only the opening pause was trimmed.*
 
 ## Distribution and launch roadmap
 
@@ -37,7 +39,7 @@ flowchart LR
 
 ## Run the current prototype
 
-Use only trusted apps. Native programs run with your Linux user permissions. Rattle stage 0 runs without program proofs.
+The [Python host](host/launcher.py) starts a separate process after approval. Use only trusted apps. Native code runs as your Linux user without an OS sandbox. The [Rattle stage 0 build](scripts/build.sh) uses `--unproved` and provides no formal verification.
 
 ```sh
 cd ~/github/strata
@@ -47,7 +49,7 @@ make test
 make test-browser
 ```
 
-Build [Pressure Lab](examples/pressure-lab/README.md) with `make publisher` once and `make package`. Run `make serve` for two [demo libraries](docs/packages.md#try-local-links) on localhost. Try [Open](http://localhost:8787/pressure-lab) or [Install](http://localhost:8788/pressure-lab). Stop with `make stop-server`.
+Build Pressure Lab with `make publisher` once and `make package`. Run `make serve` for two [demo libraries](docs/packages.md#try-local-links) on localhost. Try [Open](http://localhost:8787/pressure-lab) or [Install](http://localhost:8788/pressure-lab). Stop with `make stop-server`.
 
 For the regular library, choose **Install package…** in `make browser` and select `dist/pressure-lab-1.0.0.strata`. [Pore Volume](examples/pore-volume/README.md) remains bundled.
 
@@ -56,4 +58,4 @@ For the regular library, choose **Install package…** in `make browser` and sel
 | `linux-x86_64` | Tested on Ubuntu 24.04, WSL 2 and WSLg |
 | `windows-x86_64`, `macos-aarch64`, `macos-x86_64` | Selection only |
 
-[Setup and limits](docs/runtime.md) · [Contributing](AGENTS.md) · [MIT License](LICENSE)
+[Setup and limits](docs/runtime.md) | [Contributing](CONTRIBUTING.md) | [Code of conduct](CODE_OF_CONDUCT.md) | [Security](SECURITY.md)
