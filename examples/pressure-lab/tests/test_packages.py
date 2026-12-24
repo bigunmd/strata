@@ -96,7 +96,8 @@ class PackageTests(unittest.TestCase):
         shutil.copytree(ROOT / "host", release / "host", ignore=shutil.ignore_patterns("__pycache__"))
         binaries = release / "build" / "linux-x86_64"
         binaries.mkdir(parents=True)
-        shutil.copy2(ROOT / "build/linux-x86_64/strata-runtime", binaries)
+        for name in ("strata-runtime", "strata-isolate"):
+            shutil.copy2(ROOT / "build/linux-x86_64" / name, binaries)
         code = """
 from host.launcher import REGISTRY, launch
 from host.packages import Store
@@ -109,4 +110,4 @@ assert result.returncode == 0 and len(result.stdout) == 256*128*4
         subprocess.run([sys.executable, "-c", code], cwd=release,
                        env={k:v for k,v in os.environ.items() if k != "PYTHONPATH"},
                        check=True, timeout=15)
-        self.assertEqual([p.name for p in binaries.iterdir()], ["strata-runtime"])
+        self.assertEqual({p.name for p in binaries.iterdir()}, {"strata-runtime", "strata-isolate"})

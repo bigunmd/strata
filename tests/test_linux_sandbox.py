@@ -54,18 +54,23 @@ class SandboxTests(TestCase):
         self.assertIsNone(self.control.pid)
 
     def test_missing_scope_cannot_start_app(self):
-        with patch.object(sandbox, "SYSTEMD", "/missing-strata-fixture/systemd-run"):
+        with patch.object(sandbox, "ISOLATE", "/missing-strata-fixture/strata-isolate"):
             with self.assertRaisesRegex(LaunchError, "sandbox unavailable"):
                 launch("pore-volume", b"4 3", True)
 
     def test_unavailable_controls_abort_before_app(self):
-        source = Path(sandbox.__file__).read_text()
-        fixture = self.program.with_name("bootstrap.py")
+        root = Path(__file__).resolve().parents[1]
+        source = (root / "platform/linux-x86_64/isolate.cpp").read_text()
+        fixture = self.program.with_name("bootstrap")
         for name, missing in (("/usr/bin/bwrap", "/missing-strata-fixture/bwrap"),
-                              ("libseccomp.so.2", "missing-strata-fixture.so"),
+                              ("/usr/bin/systemd-run", "/missing-strata-fixture/systemd-run"),
+                              ("seccomp_init(SCMP_ACT_ERRNO(EPERM))", "scmp_filter_ctx(nullptr)"),
                               ("memory.max", "missing-strata-cgroup")):
-            with self.subTest(name=name), patch.object(sandbox, "__file__", str(fixture)):
-                fixture.write_text(source.replace(name, missing))
+            with self.subTest(name=name), patch.object(sandbox, "ISOLATE", fixture):
+                self.assertIn(name, source)
+                subprocess.run(["c++", "-std=c++20", "-I" + str(root / ".toolchain/seccomp/usr/include"),
+                                "-x", "c++", "-", "-o", fixture, "-l:libseccomp.so.2", "-lcrypto"],
+                               input=source.replace(name, missing), text=True, check=True)
                 with self.assertRaisesRegex(LaunchError, "Linux sandbox unavailable"):
                     self.run_probe(os.fsencode(self.marker))
 

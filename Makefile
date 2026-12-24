@@ -10,7 +10,11 @@ ECHO := $(BIN)/echo
 .NOTPARALLEL:
 .PHONY: all python-env setup runtime pore-volume echo demo test
 all: runtime pore-volume
-setup: python-env
+setup: python-env setup-native
+
+.PHONY: setup-native
+setup-native:
+	bash scripts/seccomp-headers.sh
 	bash scripts/setup.sh
 
 python-env: .venv/.strata-ready
@@ -18,7 +22,13 @@ python-env: .venv/.strata-ready
 	bash scripts/python.sh
 	touch $@
 
-runtime: $(RUNTIME)
+$(BIN)/strata-isolate: platform/linux-x86_64/isolate.cpp scripts/seccomp-headers.sh
+	bash scripts/seccomp-headers.sh
+	@mkdir -p $(BIN)
+	$(CXX) -O2 -Wall -Wextra -Werror -std=c++20 -I.toolchain/seccomp/usr/include $< -o $@.tmp -l:libseccomp.so.2 -lcrypto
+	mv $@.tmp $@
+
+runtime: $(RUNTIME) $(BIN)/strata-isolate
 pore-volume: $(EXAMPLE)
 echo: $(ECHO)
 $(RUNTIME): $(wildcard runtime/src/*.rt) $(COMMON)
@@ -79,7 +89,7 @@ stop-server:
 
 # The documentation build has its own lockfile and needs no GUI or Rattle toolchain.
 DOCS_UV := $(if $(wildcard .toolchain/uv-dist/bin/uv),.toolchain/uv-dist/bin/uv,uv)
-MKDOCS := $(DOCS_UV) run --project tools/docs --python $(shell cat .python-version) --locked mkdocs
+MKDOCS = $(DOCS_UV) run --project tools/docs --python $(shell cat .python-version) --locked mkdocs
 
 .PHONY: docs docs-serve
 docs:

@@ -114,7 +114,7 @@ class TaskBrowser(BrowserTestCase):
         self.panel.open()
         self.js("""$('width').value='256'; $('steps').value='1024'; $('steps').oninput(); 'ready'""")
         click = "$('row-single').querySelector('button').click(); 'ok'"
-        with patch("host.linux_sandbox.SYSTEMD", "/missing-fixture/systemd-run"):
+        with patch("host.linux_sandbox.ISOLATE", "/missing-fixture/strata-isolate"):
             self.js(click)
             self.decide("cpu", expected=("cpu",))
             self.ready()

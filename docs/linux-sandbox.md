@@ -4,7 +4,7 @@ Run only trusted local apps. This policy applies to native app executables launc
 
 ## Requirements
 
-Tested without root on Ubuntu 24.04 x86-64 under WSL 2, kernel 6.18.33.2, Bubblewrap 0.9.0, libseccomp 2.5.5 and systemd 255.4. Native runs need working unprivileged user namespaces, seccomp filters, the systemd user manager and delegated cgroup v2 CPU, memory, swap and PID controls. The [adapter](../host/linux_sandbox.py) uses Ubuntu library paths and the project interpreter. Other Linux environments may refuse launch.
+Tested without root on Ubuntu 24.04 x86-64 under WSL 2, kernel 6.18.33.2, Bubblewrap 0.9.0, libseccomp 2.5.5 and systemd 255.4. Native runs need working unprivileged user namespaces, seccomp filters, the systemd user manager and delegated cgroup v2 CPU, memory, swap and PID controls. Both desktops use the same [native bootstrap](../platform/linux-x86_64/isolate.cpp) and Ubuntu library paths. Build it with C++20, libcrypto and libseccomp. If the seccomp headers are missing, [setup](../scripts/seccomp-headers.sh) extracts the matching Ubuntu development package under `.toolchain/` after verifying its SHA-256 against the local APT index. Other Linux environments may refuse launch.
 
 1. The [host](../host/launcher.py) checks the installation and submits the request and actual grants to [Rattle](runtime.md#launch-protocol). Only an approved variant reaches the adapter. Profile selection follows the verified mode requirement, even when the app has both grants.
 2. A fresh [systemd user scope](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html) contains the bootstrap and its descendants. The bootstrap checks its own scope name and reads back the kernel limits. Missing controls or unexpected values abort startup.
