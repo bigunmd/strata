@@ -171,6 +171,6 @@ class DataControls(Gtk.Box):
         fields = "   ·   ".join(f"{k.capitalize()} {v:,}" for k, v in json.loads(value).items())
         self.library.confirm(f"{action} saved data for {title}?",
                              f"File: {path.name}\n{fields}\n\n"
-                             "This closes the app tab and discards unsaved edits and the last result. "
+                             "This closes every tab of this app and discards unsaved edits and results. "
                              "No native access is granted. The selected file stays unchanged.",
                              f"{action} save", commit)

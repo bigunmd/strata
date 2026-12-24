@@ -67,10 +67,11 @@ class Consent(BrowserTestCase):
         self.assertEqual(w.jobs.sequence, 2)
         self.js("$('high').value='380'; $('high').oninput(); 'ok'")
         previous = w.view
+        tab = w.current
         w.apps.clicked()
-        self.assertEqual(w.access.tab, {"cpu"})
+        self.assertEqual(tab.access.tab, {"cpu"})
         self.library.revoke_buttons[self.key, "cpu"].clicked()
-        self.assertFalse(w.access.tab)
+        self.assertFalse(tab.access.tab)
         self.open_app()
         self.assertIs(previous, w.view)
         self.assertEqual(self.js("model()[2]"), "380")
@@ -124,7 +125,7 @@ class Consent(BrowserTestCase):
         w.home()
         self.storage.move(self.root)
         self.library.refresh()
-        old_view = w.view
+        old_view = w.previous.view
         path = self.root / "import.json"
         self.storage.export(path)
         value = dict(json.loads(path.read_text()), high=400)

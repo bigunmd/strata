@@ -2,6 +2,7 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from time import monotonic
+from typing import NamedTuple
 
 from .launcher import launch
 from .linux_process import Cancelled, ProcessControl
@@ -14,6 +15,12 @@ def fraction(job):
     return max((n for n in values if type(n) in (int, float) and 0 <= n <= 1), default=None)
 
 
+class Route(NamedTuple):
+    identity: str | None
+    instance: tuple | None
+    owner: int | None
+
+
 class Jobs:
     def __init__(self, dispatch, notify, store=None):
         self.store = store
@@ -22,7 +29,7 @@ class Jobs:
         self.notify = notify
         self.sequence = 0
         self.latest = {}
-        self.identities = {}
+        self.routes = {}
         self.active = self.control = None
         self.closed = False
 
@@ -30,7 +37,25 @@ class Jobs:
     def last(self):
         return max(self.latest.values(), key=lambda job: job["id"], default=None)
 
-    def start(self, app_id, mode, payload, cpu, gpu, identity, *, title, label):
+    def for_installation(self, key, identity, instance):
+        route = self.routes.get(key)
+        if route and route.identity == identity and route.instance == instance:
+            return self.latest[key]
+
+    def for_tab(self, key, uid):
+        route = self.routes.get(key)
+        if route and route.owner == uid:
+            return self.latest[key]
+
+    def attach(self, key, uid):
+        self.routes[key] = self.routes[key]._replace(owner=uid)
+
+    def forget(self, key):
+        if self.active != key:
+            self.latest.pop(key, None)
+            self.routes.pop(key, None)
+
+    def start(self, app_id, mode, payload, cpu, gpu, identity, *, title, label, owner=None, instance=None):
         if self.active or self.closed:
             raise ValueError("Another native job is running or the window is closing.")
         self.sequence += 1
@@ -39,7 +64,7 @@ class Jobs:
                    events=[], started=monotonic())
         self.active = app_id
         self.latest[app_id] = job
-        self.identities[app_id] = identity
+        self.routes[app_id] = Route(identity, instance, owner)
         control = self.control = ProcessControl(lambda: self.dispatch(self.started, job))
         self.notify(app_id, dict(job, events=[]))
 
@@ -49,7 +74,8 @@ class Jobs:
         def execute():
             try:
                 result = launch(app_id, payload.encode(), cpu, allow_gpu=gpu, mode=mode,
-                                progress=progress, identity=identity, store=self.store, control=control)
+                                progress=progress, identity=identity, store=self.store, control=control,
+                                instance=instance)
                 if result.returncode:
                     reason = result.stderr.decode(errors="replace").strip()
                     outcome = dict(state="failed", code=result.returncode,
@@ -108,4 +134,4 @@ class Jobs:
         self.pool.shutdown(wait=True)
         self.active = self.control = None
         self.latest.clear()
-        self.identities.clear()
+        self.routes.clear()

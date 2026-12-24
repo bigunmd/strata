@@ -53,7 +53,7 @@ class TaskBrowser(BrowserTestCase):
         self.run_single()
         job = self.jobs.last
         before = fraction(job)
-        w.close_tab.clicked()
+        w.current.header.close.clicked()
         self.assertIsNone(w.view)
         w.apps.clicked()
         self.wait_for(lambda: fraction(job) > before)

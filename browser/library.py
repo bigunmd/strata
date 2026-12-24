@@ -78,12 +78,12 @@ class Library(Gtk.ScrolledWindow):
     def refresh(self, message=None):
         for child in self.column.get_children():
             child.destroy()
-        self.open_buttons, self.remove_buttons = {}, {}
+        self.open_buttons, self.remove_buttons, self.new_buttons = {}, {}, {}
         self.cache_buttons = {}
         self.data_controls = {}
         self.revoke_buttons = {}
         heading = Gtk.Box(spacing=10)
-        heading.pack_start(label("App library", "headline"), True, True, 0)
+        heading.pack_start(label("New tab" if self.window.new_tab else "App library", "headline"), True, True, 0)
         self.install_button = button("Install package…", self.choose, "install")
         heading.add(self.install_button)
         self.column.add(heading)
@@ -133,14 +133,29 @@ class Library(Gtk.ScrolledWindow):
                 remove.set_tooltip_text("Wait for the native job to finish before removing this app.")
             self.remove_buttons[key] = remove
             row.add(remove)
-        visible_tab = self.window.view is not None and self.window.app_id == key
-        if app and visible_tab and (app.identity != self.window.identity or
-                                    self.store.instance(key) != self.window.instance):
+        tabs = self.window.matching(key)
+        instance = self.store.instance(key) if app else None
+        saved = self.store.grants.for_app(app, instance) if app else set()
+        if app and any(t.instance != instance or t.identity != app.identity for t in tabs):
             self.window.forget(key)
-            visible_tab = False
-        action = "View job" if active else "Return to tab" if visible_tab else "Open"
-        self.open_buttons[key] = button(action, lambda: self.window.open_app(key))
-        row.add(self.open_buttons[key])
+            tabs = []
+        self.window.sync_grants(key, instance, saved)
+        job = self.window.jobs.for_installation(key, app.identity if app else None, instance)
+        last = self.window.previous if self.window.previous in tabs else next(iter(tabs), None)
+        fresh = self.new_buttons[key] = button("New tab" if tabs or job else "Open",
+                                              lambda: self.window.open_app(key))
+        if tabs or job:
+            if job and (active or not self.window.owner_of(job)):
+                resume = button("View task", lambda: self.window.return_to_job(job))
+            else:
+                resume = button("Return to tab", lambda: self.window.select(last))
+            row.add(resume)
+            self.open_buttons[key] = fresh if self.window.new_tab else resume
+        else:
+            self.open_buttons[key] = fresh
+        if self.window.new_tab:
+            fresh.set_name("install")
+        row.add(fresh)
         if app:
             try:
                 usage = Storage(self.store.root, app).usage()
@@ -153,14 +168,21 @@ class Library(Gtk.ScrolledWindow):
             card.add(self.data_controls[key])
         grants = Gtk.Box(spacing=12)
         grants.add(label("Native access", "folder-title"))
-        access = self.window.access if visible_tab else None
         for cap in sorted(set(Access(manifest).modes.values())):
-            tab = access and cap in access.tab
-            once = access and any(access.modes[m] == cap for m in access.remaining)
-            state = "Until tab closes" if tab else "This action" if once else "Ask"
+            temporary = sum(cap in t.access.tab for t in tabs)
+            once = any(t.access.modes[m] == cap for t in tabs for m in t.access.remaining)
+            state = "Ask"
+            if cap in saved:
+                state = "Remembered"
+            elif temporary:
+                state = f"{temporary} tab" + ("s" if temporary > 1 else "")
+            elif once:
+                state = "This action"
             grants.add(label(f"{cap.upper()} · {state}", "hint"))
-            if tab or once:
-                revoke = button(f"Revoke {cap.upper()}", lambda c=cap: self.window.revoke(c), "files")
+            if cap in saved or temporary or once:
+                revoke = button(f"Revoke {cap.upper()}",
+                                lambda c=cap: self.window.revoke(key, app, instance, c), "files")
+                revoke.set_tooltip_text("Remove saved and temporary access in all tabs for future launches")
                 self.revoke_buttons[key, cap] = revoke
                 grants.add(revoke)
         card.add(grants)
@@ -279,6 +301,8 @@ class Library(Gtk.ScrolledWindow):
 
         def uninstall(delete_data=False):
             jobs = self.window.jobs
+            if self.window.writes:
+                raise LaunchError("A save is in progress. Try again shortly.")
             if jobs.active == key:
                 raise LaunchError("Wait for this app's native job to finish.")
             self.store.remove(key, app.identity, delete_data=delete_data)
@@ -297,7 +321,8 @@ class Library(Gtk.ScrolledWindow):
                 uninstall()
 
         details = (f"Remove the installed package ({size(usage.package)}), cache ({size(usage.cache)}) "
-                   "and last job result. The original file stays in place.")
+                   "and remembered access. All tabs for this app close and lose unsaved edits. "
+                   "The original file stays in place.")
         if usage.data:
             details += (f"\n\nKeep {usage.data:,} B of saved data to restore when you reinstall "
                         "this app from the same publisher.")
