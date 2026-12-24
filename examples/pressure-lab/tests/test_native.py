@@ -5,6 +5,7 @@ from array import array
 from unittest.mock import patch
 
 from host.launcher import LaunchError, launch
+from lab_fixture import lab_profile
 
 
 def has_cuda():
@@ -38,6 +39,9 @@ def reference():
 
 
 class PressureTests(unittest.TestCase):
+    def setUp(self):
+        lab_profile(self)
+
     def test_grants_are_independent(self):
         for mode, cpu, gpu in [("single", False, True), ("multi", False, False), ("cuda", True, False)]:
             with patch.object(subprocess, "run", wraps=subprocess.run) as run:

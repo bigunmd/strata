@@ -3,9 +3,13 @@ import unittest
 from unittest.mock import patch
 
 from host import launcher as host
+from tests.profiles import isolated_profile
 
 
 class RuntimeTests(unittest.TestCase):
+    def setUp(self):
+        isolated_profile(self)
+
     def test_protocol(self):
         binary = host.ROOT / "build/linux-x86_64/strata-runtime"
         for header, size, expected in [

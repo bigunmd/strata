@@ -1,7 +1,8 @@
 import json
 from unittest.mock import patch
 
-from browser.window import Browser
+from browser.window import Browser, Gtk
+from lab_fixture import lab_profile
 from host import jobs
 from tests.browser_smoke import BrowserTestCase
 from test_native import has_cuda
@@ -9,9 +10,11 @@ from test_native import has_cuda
 
 class LabBrowser(BrowserTestCase):
     def setUp(self):
+        lab_profile(self)
         self.window = Browser()
         self.addCleanup(self.window.destroy)
         self.window.show_all()
+        self.window.library.open_buttons["pressure-lab"].clicked()
         self.ready()
         self.wait_for(lambda: self.js("!!results.web && !busy") == "true")
         self.assertEqual(self.js("results.web.field.length"), "73728")
@@ -79,3 +82,76 @@ class LabBrowser(BrowserTestCase):
             self.wait_for(lambda: self.js("!!results.single?.field && !busy") == "true")
             self.assertIs(window.jobs.latest["pressure-lab"], job)
             self.assertEqual(launch.call_count, 1)
+
+
+class PackageLifecycle(BrowserTestCase):
+    def setUp(self):
+        lab_profile(self, install=False)
+        self.window = Browser()
+        self.addCleanup(self.window.destroy)
+        self.window.show_all()
+        self.library = self.window.library
+        self.assertIsNone(self.window.view)
+        self.assertNotIn("pressure-lab", self.library.open_buttons)
+
+    def dialog(self, widget_type=Gtk.MessageDialog):
+        def visible():
+            return [w for w in Gtk.Window.list_toplevels()
+                    if isinstance(w, widget_type) and w.get_visible()
+                    and w.get_transient_for() is self.window]
+        self.wait_for(visible)
+        return visible()[0]
+
+    def choose(self):
+        self.library.install_button.clicked()
+        chooser = self.dialog(Gtk.FileChooserDialog)
+        chooser.set_filename(str(self.source))
+        self.wait_for(lambda: chooser.get_filename() == str(self.source))
+        chooser.response(Gtk.ResponseType.ACCEPT)
+        return self.dialog()
+
+    def open_installed(self):
+        self.library.open_buttons["pressure-lab"].clicked()
+        win = self.window
+        self.wait_for(lambda: win.connected and not win.view.is_loading())
+        self.assertFalse(win.cpu.get_active() or win.gpu.get_active())
+        self.wait_for(lambda: self.js("!!results.web && !busy") == "true")
+
+    def test_in_window_install_remove_reinstall(self):
+        win = self.window
+        self.choose().response(Gtk.ResponseType.CANCEL)
+        self.assertFalse(self.store.path("pressure-lab").exists())
+        review = self.choose()
+        self.assertIn("Pressure Lab", review.get_property("text"))
+        review.response(Gtk.ResponseType.ACCEPT)
+        self.assertIsNone(win.view)
+        self.assertEqual(win.jobs.sequence, 0)
+        bad = self.root / "invalid.strata"
+        bad.write_bytes(self.app.raw[:-30])
+        self.library.review(bad)
+        error = self.dialog()
+        self.assertIn("Signature mismatch", error.get_property("text"))
+        error.response(Gtk.ResponseType.CLOSE)
+        self.assertEqual(self.store.get("pressure-lab").identity, self.app.identity)
+        self.open_installed()
+        win.cpu.set_active(True)
+        self.wait_for(lambda: self.js("!!grants.cpu") == "true")
+        self.js("$('row-single').querySelector('button').click(); 'ok'")
+        self.wait_for(lambda: win.jobs.active == "pressure-lab")
+        win.apps.clicked()
+        self.assertFalse(self.library.remove_buttons["pressure-lab"].get_sensitive())
+        self.wait_for(lambda: not win.jobs.active)
+        self.assertIn("data", win.jobs.latest["pressure-lab"])
+        self.library.remove_buttons["pressure-lab"].clicked()
+        self.dialog().response(Gtk.ResponseType.CANCEL)
+        self.assertTrue(self.store.path("pressure-lab").exists())
+        self.library.remove_buttons["pressure-lab"].clicked()
+        self.dialog().response(Gtk.ResponseType.ACCEPT)
+        self.assertNotIn("pressure-lab", win.jobs.latest)
+        self.assertNotIn("pressure-lab", self.library.open_buttons)
+        self.assertFalse(self.store.path("pressure-lab").exists())
+        self.assertEqual(self.source.read_bytes(), self.app.raw)
+        self.choose().response(Gtk.ResponseType.ACCEPT)
+        self.open_installed()
+        self.assertEqual(self.js("Object.keys(results).join()"), "web")
+        self.assertEqual(win.jobs.sequence, 1)

@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from browser.window import Browser, GLib, WebKit2
+from tests.profiles import isolated_profile
 
 
 class BrowserTestCase(unittest.TestCase):
@@ -35,6 +36,7 @@ class BrowserSmoke(BrowserTestCase):
         return self.js("result.textContent")
 
     def test_local_app(self):
+        isolated_profile(self)
         self.window = Browser()
         self.addCleanup(self.window.destroy)
         window = self.window
