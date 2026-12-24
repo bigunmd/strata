@@ -50,6 +50,8 @@ class ScenarioBrowser(BrowserTestCase):
     def test_save_restart_clear_reinstall(self):
         lab_profile(self)
         storage = Storage(self.store.root, self.app)
+        # Both processes resolve the same per-app destination independently.
+        storage.move(self.root)
         imports = os.pathsep.join([str(ROOT), str(Path(__file__).resolve().parent)])
         subprocess.run([sys.executable, "-W", "ignore::DeprecationWarning:gi.events", "-c",
                         "from browser_saves import ScenarioBrowser; ScenarioBrowser().save_session()"],

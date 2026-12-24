@@ -6,6 +6,7 @@ from gi.repository import Gtk
 from host.launcher import LaunchError, REGISTRY, ROOT, package
 from host.targets import native_target
 from host.storage import Storage, quota
+from .data import DataControls
 
 
 STYLE = b"""
@@ -32,6 +33,11 @@ STYLE = b"""
 #library #total {font-weight: bold; color: #08776d; font-size: 15px;}
 #library #clear {padding: 8px 12px; background: white; color: #12665f;}
 #library #clear:disabled {background: transparent; color: #75868e;}
+#library #folder-title {font-size: 13px; font-weight: bold; color: #496878;}
+#library #folder-path {font-size: 13px; color: #23495d;}
+#library #files {background: #eaf5f3; color: #096b62; padding: 8px 12px;}
+#library #files:hover {background: #d8efec;}
+#library #files:disabled {background: #f4f6f7; color: #77888d;}
 #library #message {color: #08776d; font-weight: bold;}
 """
 
@@ -72,6 +78,7 @@ class Library(Gtk.ScrolledWindow):
             child.destroy()
         self.open_buttons, self.remove_buttons = {}, {}
         self.cache_buttons = {}
+        self.data_controls = {}
         heading = Gtk.Box(spacing=10)
         heading.pack_start(label("App library", "headline"), True, True, 0)
         self.install_button = button("Install package…", self.choose, "install")
@@ -127,13 +134,17 @@ class Library(Gtk.ScrolledWindow):
         row.add(self.open_buttons[key])
         if app:
             try:
-                card.add(self.capacity(app, active))
+                usage = Storage(self.store.root, app).usage()
+                card.add(self.capacity(app, active, usage))
             except (LaunchError, OSError):
-                card.add(label("Storage details unavailable. Check the profile and runtime.", "hint"))
+                usage = None
+                card.add(label("Storage unavailable. Reconnect the original drive, check the profile "
+                               "and runtime, then refresh.", "hint"))
+            self.data_controls[key] = DataControls(self, app, active, usage)
+            card.add(self.data_controls[key])
         self.column.add(card)
 
-    def capacity(self, app, active):
-        usage = Storage(self.store.root, app).usage()
+    def capacity(self, app, active, usage):
         summary = Gtk.Box(name="capacity", spacing=12)
         for title, count, slot in [("Package", usage.package, None), ("Saved data", usage.data, "data"),
                                    ("Cache", usage.cache, "cache"), ("Total", usage.total, None)]:

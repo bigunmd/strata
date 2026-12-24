@@ -41,6 +41,7 @@ browser: all python-env
 
 # Force Xvfb even if a desktop Wayland display is available.
 # Mesa workers may otherwise write to a disposable profile during teardown.
+test-browser: export GSETTINGS_BACKEND := memory
 test-browser: export GDK_BACKEND := x11
 test-browser: export MESA_SHADER_CACHE_DISABLE := true
 test-browser: all pressure python-env
