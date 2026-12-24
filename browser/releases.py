@@ -8,6 +8,7 @@ from host.access import Access
 from host.launcher import REGISTRY
 from host.packages import LIMIT, compare, require
 from host.targets import LaunchError
+from host.recovery import Recovery, needs_reset
 from .permissions import describe, isolation_notice
 
 
@@ -124,6 +125,15 @@ class Releases:
             self.window.notice(f"{manifest['title']} {version} is up to date.\n{source}")
             return
 
+        recovery = Recovery(self.store, previous)
+        reset = needs_reset(candidate, recovery.storage.read("data"))
+        if reset:
+            handling = ("This version cannot read the current save under its declared rules. "
+                        "Start with empty data and cache. Your old save stays in the recovery copy.")
+        else:
+            handling = "Saved data and cache stay in place."
+        backup = ("The existing recovery copy will be replaced." if recovery.size()
+                  else "The previous version and its save will be kept in this profile.")
         old = previous.manifest["version"]
         modes = describe(Access(manifest))
         requested = "\n".join(modes.values())
@@ -132,17 +142,44 @@ class Releases:
                    f"App ID: {key}   ·   Verified publisher: {candidate.publisher}\n"
                    f"From {source}\nFuture updates: {channel}\n\n{requested}\n\n"
                    "All tabs of this app will close. Save your edits first. "
-                   "Saved data and cache stay in place. Native grants reset.\n"
+                   f"Native grants reset.\n\n{handling}\n{backup}\n"
                    + isolation_notice("gpu" in modes))
 
         def commit():
             require(self.window.jobs.active != key and not self.window.writes,
                     "Wait for the current job or save to finish before updating.")
-            self.store.update(key, previous.identity, instance, candidate)
+            self.store.update(key, previous.identity, instance, candidate, reset=reset)
             self.window.jobs.forget(key)
             self.window.tasks.render()
             self.window.home()
             self.library.refresh(f"Updated {manifest['title']} to {version}. Native access reset.")
             return "updated"
 
-        self.library.confirm(f"Update {previous.manifest['title']}?", details, "Update", commit, finish)
+        self.library.confirm(f"Update {previous.manifest['title']}?", details,
+                             "Update and start empty" if reset else "Update", commit, finish)
+
+    def restore(self, app, instance):
+        key = app.manifest["id"]
+        with self.store.use(key) as current:
+            require(self.store.instance(key) == instance and current.identity == app.identity,
+                    "Installation changed. Refresh the library.")
+            point = Recovery(self.store, current).point()
+        version = point.app.manifest["version"]
+        record = "No previous save" if point.data is None else f"{len(point.data.encode()):,} saved bytes"
+        details = (f"Version {app.manifest['version']} → {version}   ·   {record}\n"
+                   f"Verified publisher: {app.publisher}\n\n"
+                   "Restore the signed package and its saved data offline. Older versions may lack fixes. "
+                   "Your current version and save will become the new recovery copy.\n\n"
+                   "Save your edits first. All tabs for this app will close. "
+                   "The cache will be cleared and native access will reset.")
+
+        def commit():
+            require(self.window.jobs.active != key and not self.window.writes,
+                    "Wait for the current job or save to finish before restoring.")
+            self.store.restore(key, app.identity, instance, point.checksum)
+            self.window.jobs.forget(key)
+            self.window.tasks.render()
+            self.window.home()
+            self.library.refresh(f"Restored {point.app.manifest['title']} {version}. Select Open to continue.")
+
+        self.library.confirm(f"Restore {app.manifest['title']}?", details, "Restore version", commit)

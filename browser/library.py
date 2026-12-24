@@ -8,6 +8,7 @@ from host.targets import native_target
 from host.access import Access
 from .permissions import describe, isolation_notice
 from host.storage import Storage, quota
+from host.recovery import Recovery
 from .data import DataControls
 from .releases import Releases
 
@@ -81,6 +82,7 @@ class Library(Gtk.ScrolledWindow):
         for child in self.column.get_children():
             child.destroy()
         self.open_buttons, self.remove_buttons, self.new_buttons = {}, {}, {}
+        self.restore_buttons = {}
         self.update_buttons = {}
         self.cache_buttons = {}
         self.data_controls = {}
@@ -164,7 +166,23 @@ class Library(Gtk.ScrolledWindow):
         if app:
             try:
                 usage = Storage(self.store.root, app).usage()
-                card.add(self.capacity(app, active, usage))
+                backup = Recovery(self.store, app).size()
+                card.add(self.capacity(app, active, usage, backup))
+                if backup:
+                    recovery = Gtk.Box(spacing=8)
+                    recovery.pack_start(label(f"Recovery copy  ·  {size(backup)}  ·  Previous version and save",
+                                              "folder-title"), True, True, 0)
+
+                    def restore():
+                        try:
+                            self.releases.restore(app, instance)
+                        except (LaunchError, OSError) as exc:
+                            self.window.notice(str(exc))
+
+                    item = self.restore_buttons[key] = button("Restore version…", restore, "files")
+                    item.set_sensitive(not active)
+                    recovery.add(item)
+                    card.add(recovery)
             except (LaunchError, OSError):
                 usage = None
                 card.add(label("Storage unavailable. Reconnect the original drive, check the profile "
@@ -204,10 +222,10 @@ class Library(Gtk.ScrolledWindow):
         card.add(grants)
         self.column.add(card)
 
-    def capacity(self, app, active, usage):
+    def capacity(self, app, active, usage, backup):
         summary = Gtk.Box(name="capacity", spacing=12)
         for title, count, slot in [("Package", usage.package, None), ("Saved data", usage.data, "data"),
-                                   ("Cache", usage.cache, "cache"), ("Total", usage.total, None)]:
+                                   ("Cache", usage.cache, "cache"), ("Total", usage.total + backup, None)]:
             column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
             column.add(label(title, "hint"))
             text = f"{count:,} B" if title == "Total" else size(count)
@@ -314,6 +332,7 @@ class Library(Gtk.ScrolledWindow):
 
         try:
             usage = Storage(self.store.root, app).usage()
+            backup = Recovery(self.store, app).size()
         except (LaunchError, OSError):
             self.window.notice("Cannot check storage. The app was not removed.")
             return
@@ -336,12 +355,20 @@ class Library(Gtk.ScrolledWindow):
                 self.confirm(f"Permanently delete saved data for {title}?",
                              "Removing the app and its data cannot be undone.",
                              "Delete data and remove", lambda: uninstall(True))
+            elif backup:
+                self.confirm(f"Delete the recovery copy for {title}?",
+                             "This permanently removes the previous version and its save. "
+                             "The active save stays available for reinstall.",
+                             "Delete recovery copy and remove", uninstall)
             else:
                 uninstall()
 
         details = (f"Remove the installed package ({size(usage.package)}), cache ({size(usage.cache)}) "
                    "and remembered access. All tabs for this app close and lose unsaved edits. "
                    "The original file stays in place.")
+        if backup:
+            details += (f"\n\nThis also deletes the recovery copy ({size(backup)}) and its older save. "
+                        "Restore or export any needed version first.")
         if usage.data:
             details += (f"\n\nKeep {usage.data:,} B of saved data to restore when you reinstall "
                         "this app from the same publisher.")

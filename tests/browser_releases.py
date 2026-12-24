@@ -113,3 +113,58 @@ class ReleaseBrowser(BrowserTestCase):
         self.handoff()
         self.upgrade()
         self.assertEqual(self.downloads, [BASE + FIRST] + [BASE + "latest.strata"] * 3)
+
+    def test_incompatible_update_and_recovery(self):
+        from tests.test_recovery import releases
+
+        work, _ = isolated_profile(self)
+        self.store, first, second = releases(work)
+        self.window.destroy()
+        self.window = self.browser = Browser(self.store)
+        self.addCleanup(self.window.destroy)
+        self.window.show_all()
+        library = self.window.library
+
+        def open_version(version, saved=None):
+            library.open_buttons[self.key].clicked()
+            self.wait_for(lambda: self.js("document.getElementById('cpu')?.disabled") == "false")
+            self.assertEqual(self.store.get(self.key).manifest["version"], version)
+            if saved:
+                self.wait_for(lambda: self.js("saved.textContent") == "Restored " + saved)
+                self.assertEqual(self.js("field.value"), saved)
+
+        def save(number):
+            self.js(f"field.value = '{number}'; element('save').click()")
+            self.wait_for(lambda: self.js("saved.textContent") == "Saved " + number)
+            self.wait_for(lambda: not self.window.writes)
+            self.window.home()
+
+        open_version("0.1.0")
+        save("23")
+        library.releases.review(second, "Test release")
+        self.assertIn("cannot read", self.dialog("Update Square Lab?", False))
+        self.assertFalse(library.restore_buttons)
+        self.assertEqual(self.store.get(self.key).identity, first.identity)
+        library.releases.review(second, "Test release")
+        self.dialog("Update Square Lab?")
+        open_version("0.2.0")
+        save("42")
+        library.restore_buttons[self.key].clicked()
+        self.dialog("Restore Square Lab?", False)
+        self.assertEqual(len(self.window.tabs), 1)
+        self.assertEqual(self.store.get(self.key).identity, second.identity)
+        library.restore_buttons[self.key].clicked()
+        self.dialog("Restore Square Lab?")
+        self.assertFalse(self.window.tabs)
+        open_version("0.1.0", "23")
+        self.window.home()
+        library.restore_buttons[self.key].clicked()
+        self.dialog("Restore Square Lab?")
+        open_version("0.2.0", "42")
+        self.assertEqual(self.window.jobs.sequence, 0)
+        self.window.home()
+        library.remove_buttons[self.key].clicked()
+        self.dialog("Remove Square Lab?")
+        self.dialog("Delete the recovery copy", False)
+        self.assertIn(self.key, library.restore_buttons)
+        self.assertEqual(self.store.get(self.key).identity, second.identity)
