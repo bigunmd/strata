@@ -5,6 +5,7 @@ from gi.repository import Gtk
 
 from host.launcher import LaunchError, REGISTRY, ROOT, package
 from host.targets import native_target
+from host.storage import Storage, quota
 
 
 STYLE = b"""
@@ -26,8 +27,21 @@ STYLE = b"""
 #library #remove {background: transparent; color: #9d453d;}
 #library #remove:hover {background: #ffece6;}
 #library #remove:disabled {color: #8799a0;}
+#library #capacity {background: #f0f6f7; border-radius: 9px; padding: 12px 16px;}
+#library #measure {font-weight: bold; color: #19384b; font-size: 15px;}
+#library #total {font-weight: bold; color: #08776d; font-size: 15px;}
+#library #clear {padding: 8px 12px; background: white; color: #12665f;}
+#library #clear:disabled {background: transparent; color: #75868e;}
 #library #message {color: #08776d; font-weight: bold;}
 """
+
+
+def size(n):
+    if n < 1024:
+        return f"{n} B"
+    if n < 1024**2:
+        return f"{n / 1024:,.2f} KiB"
+    return f"{n / 1024**2:,.2f} MiB"
 
 
 def label(text, name):
@@ -57,6 +71,7 @@ class Library(Gtk.ScrolledWindow):
         for child in self.column.get_children():
             child.destroy()
         self.open_buttons, self.remove_buttons = {}, {}
+        self.cache_buttons = {}
         heading = Gtk.Box(spacing=10)
         heading.pack_start(label("App library", "headline"), True, True, 0)
         self.install_button = button("Install package…", self.choose, "install")
@@ -85,7 +100,9 @@ class Library(Gtk.ScrolledWindow):
 
     def card(self, key, manifest, app=None):
         title = manifest["title"]
-        row = Gtk.Box(name="card", spacing=14)
+        card = Gtk.Box(name="card", orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        row = Gtk.Box(spacing=14)
+        card.add(row)
         badge = Gtk.Label(label="".join(word[0] for word in title.split()[:2]).upper(), name="badge")
         badge.set_size_request(52, 52)
         row.add(badge)
@@ -108,7 +125,41 @@ class Library(Gtk.ScrolledWindow):
             row.add(remove)
         self.open_buttons[key] = button("View job" if active else "Open", lambda: self.window.open_app(key))
         row.add(self.open_buttons[key])
-        self.column.add(row)
+        if app:
+            try:
+                card.add(self.capacity(app, active))
+            except (LaunchError, OSError):
+                card.add(label("Storage details unavailable. Check the profile and runtime.", "hint"))
+        self.column.add(card)
+
+    def capacity(self, app, active):
+        usage = Storage(self.store.root, app).usage()
+        summary = Gtk.Box(name="capacity", spacing=12)
+        for title, count, slot in [("Package", usage.package, None), ("Saved data", usage.data, "data"),
+                                   ("Cache", usage.cache, "cache"), ("Total", usage.total, None)]:
+            column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            column.add(label(title, "hint"))
+            text = f"{count:,} B" if title == "Total" else size(count)
+            if slot:
+                text += " / " + size(quota(slot)).replace(".00 ", " ")
+            column.add(label(text, "total" if title == "Total" else "measure"))
+            column.set_tooltip_text(f"{count:,} bytes")
+            summary.pack_start(column, True, True, 0)
+        clear = button("Clear cache", lambda: self.clear_cache(app), "clear")
+        clear.set_sensitive(usage.cache > 0 and not active)
+        self.cache_buttons[app.manifest["id"]] = clear
+        summary.add(clear)
+        return summary
+
+    def clear_cache(self, app):
+        key = app.manifest["id"]
+
+        def clear():
+            self.store.clear_cache(key, app.identity)
+            self.refresh("Cache cleared. Saved data was kept.")
+
+        self.confirm(f"Clear cache for {app.manifest['title']}?",
+                     "Saved data and the installed package will be kept.", "Clear cache", clear)
 
     def choose(self):
         dialog = Gtk.FileChooserDialog(title="Choose a local Strata package", transient_for=self.window,
@@ -131,10 +182,12 @@ class Library(Gtk.ScrolledWindow):
         dialog.connect("response", selected)
         dialog.show_all()
 
-    def confirm(self, question, description, action, accept, done=None):
+    def confirm(self, question, description, action, accept, done=None, option=None):
         dialog = Gtk.MessageDialog(transient_for=self.window, modal=True, text=question,
                                    secondary_text=description, message_type=Gtk.MessageType.QUESTION)
         dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, action, Gtk.ResponseType.ACCEPT)
+        if option is not None:
+            dialog.get_message_area().add(option)
         dialog.set_destroy_with_parent(True)
         dialog.set_default_response(Gtk.ResponseType.CANCEL)
 
@@ -184,14 +237,36 @@ class Library(Gtk.ScrolledWindow):
         key = app.manifest["id"]
         title = app.manifest["title"]
 
-        def uninstall():
+        try:
+            usage = Storage(self.store.root, app).usage()
+        except (LaunchError, OSError):
+            self.window.notice("Cannot check storage. The app was not removed.")
+            return
+
+        def uninstall(delete_data=False):
             jobs = self.window.jobs
             if jobs.active == key:
                 raise LaunchError("Wait for this app's native job to finish.")
-            self.store.remove(key, app.identity)
+            self.store.remove(key, app.identity, delete_data=delete_data)
             jobs.latest.pop(key, None)
             jobs.identities.pop(key, None)
-            self.refresh(f"{title} removed. You can reinstall it from the original file.")
+            outcome = "Saved data deleted." if delete_data else "Saved data kept for reinstall."
+            self.refresh(f"{title} removed. {outcome}")
 
-        self.confirm(f"Remove {title}?", "This removes the installed copy and its last job result. "
-                     "Your original package file will be kept.", "Remove", uninstall)
+        option = Gtk.CheckButton(label=f"Also delete saved data ({usage.data:,} B)")
+
+        def review_removal():
+            if option.get_active():
+                self.confirm(f"Permanently delete saved data for {title}?",
+                             "Removing the app and its data cannot be undone.",
+                             "Delete data and remove", lambda: uninstall(True))
+            else:
+                uninstall()
+
+        details = (f"Remove the installed package ({size(usage.package)}), cache ({size(usage.cache)}) "
+                   "and last job result. The original file stays in place.")
+        if usage.data:
+            details += (f"\n\nKeep {usage.data:,} B of saved data to restore when you reinstall "
+                        "this app from the same publisher.")
+        self.confirm(f"Remove {title}?", details, "Remove", review_removal,
+                     option=option if usage.data else None)

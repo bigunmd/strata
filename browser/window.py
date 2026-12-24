@@ -9,6 +9,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, GLib, Gtk, WebKit2
 
+from host import storage
 from host.jobs import Jobs
 from host.packages import Store
 from .library import Library, STYLE
@@ -229,6 +230,27 @@ class Browser(Gtk.Window):
         request.deny()
         return True
 
+    def storage_request(self, view, message):
+        request_id = message.get("id")
+        if type(request_id) is not int or not 0 < request_id < 2**31:
+            raise ValueError("Invalid storage request ID.")
+        future = self.worker.submit(storage.handle, self.store, self.app_id, self.identity, message)
+        future.add_done_callback(lambda done: GLib.idle_add(self.storage_reply, view, request_id, done))
+
+    def storage_reply(self, view, request_id, future):
+        if view is not self.view:
+            if self.get_visible() and self.app_id == "library" and not future.cancelled():
+                self.library.refresh()
+            return
+        reply = {"id": request_id}
+        try:
+            reply["value"] = future.result()
+        except LaunchError as error:
+            reply["error"] = str(error)
+        except (OSError, UnicodeError):
+            reply["error"] = "Could not read or write local storage."
+        self.reply(view, {"storage": reply})
+
     def request(self, manager, message, view):
         if view is not self.view or view.get_uri() != "about:blank":
             return
@@ -242,7 +264,11 @@ class Browser(Gtk.Window):
                     self.connected = True
                     self.permissions()
                     same = self.jobs.identities.get(self.app_id) == self.identity
-                    self.reply(view, {"restore": self.jobs.latest.get(self.app_id) if same else None})
+                    self.reply(view, {"storageAPI": 1,
+                                      "restore": self.jobs.latest.get(self.app_id) if same else None})
+                    return
+                if self.connected and message.get("type") == "storage":
+                    self.storage_request(view, message)
                     return
                 mode, payload = message.get("mode"), message.get("input")
                 if (message.get("type") != "run" or not isinstance(mode, str)
