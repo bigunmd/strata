@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Pore Volume</title>
+<style>
+* { box-sizing:border-box }
+body { background:#f3f7f8; color:#173449; margin:0; font:16px Lato, sans-serif }
+main { max-width:1020px; margin:auto; padding:clamp(24px,5vh,55px) 5% }
+header, .row, .legend { display:flex; align-items:center; gap:12px }
+header { color:#097769; font-weight:800; font-size:12px; letter-spacing:2px }
+h1 { font-size:38px; letter-spacing:-1px; margin:13px 0 6px }
+p { margin:0; color:#526b7b; line-height:1.5 }
+section { margin-top:28px; display:grid; grid-template-columns: minmax(280px, 4fr) 5fr;
+          background:white; border:1px solid #dce6e9; border-radius:20px; overflow:hidden;
+          box-shadow:0 8px 26px #1e425508 }
+form, aside { padding:clamp(22px,3vw,36px) }
+h2 { font-size:20px; margin:0 0 20px }
+label { flex:1; min-width:0; font-weight:700; font-size:14px }
+input, button { width:100%; border-radius:10px; font:inherit; padding:13px 14px }
+input { margin-top:9px; color:#173449; background:#f6f9fa; border:1px solid #c9d9df; font-size:18px }
+input:focus { outline:2px solid #149987 }
+small { display:block; margin-top:12px; color:#566e7d; line-height:1.5 }
+button { border:none; font-weight:700; background:#08796f; color:white; margin:23px 0; cursor:pointer }
+button:hover { background:#056259 }
+button:disabled { opacity:0.65 }
+output { display:block; font-size:18px; font-weight:bold; line-height:1.4; min-height:56px }
+output[data-state=ok] { color:#08796f; font-size:30px }
+output[data-state=error] { color:#aa4222; font-size:15px }
+aside { background:#123347; color:white; display:flex; flex-direction:column; justify-content:space-between }
+aside h2 { font-size:16px; font-weight:600; margin:0 }
+#grid { width:100%; margin:6px 0 }
+.legend { color:#c8e2e7; font-size:13px }
+.legend i { height:7px; border-radius:6px; flex:1; background:linear-gradient(90deg,#238a94,#86e1c2,#f7d48e) }
+footer { margin:18px 2px; font-size:14px; color:#526b7b }
+</style>
+<main>
+<header><svg width="28" height="26" viewBox="0 0 28 26" fill="#08796f">
+<path d="M0 7 14 0 28 7 14 14Z"/><path d="M0 10 14 17 28 10V14L14 21 0 14Z" opacity=".7"/>
+<path d="M0 17 14 24 28 17V20L14 27 0 20Z" opacity=".4"/></svg>RESERVOIR LAB</header>
+<h1>Pore volume</h1>
+<p>Estimate the space available for fluid in a synthetic rock layer.</p>
+<section>
+<form id="request">
+<h2>Grid dimensions</h2>
+<div class="row">
+<label>Columns<input id="width" inputmode="numeric" value="4" maxlength="4"></label>
+<label>Rows<input id="height" inputmode="numeric" value="3" maxlength="4"></label>
+</div>
+<small>1 m³ per cell · Up to 4,096 cells</small>
+<button id="run">Calculate volume &nbsp; →</button>
+<output id="result" aria-live="polite">Ready to calculate</output>
+<small>Enable CPU access in the toolbar to run locally.</small>
+</form>
+<aside>
+<h2 id="caption"></h2>
+<svg id="grid" viewBox="0 0 400 232" role="img" aria-label="Illustrative grid of rock cells"></svg>
+<div class="legend">15% <i></i> 20% porosity</div>
+</aside>
+</section>
+<footer>Illustrative preview · The native app calculates the total in litres.</footer>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const cols = byId('width'), rows = byId('height'), result = byId('result');
+const button = byId('run');
+function preview() {
+    const w = Number(cols.value), h = Number(rows.value);
+    const valid = [w,h].every(n => Number.isInteger(n) && n > 0) && w*h <= 4096;
+    const nx = Math.min(w,12), ny = Math.min(h,12);
+    byId('caption').textContent = valid ? w*h + ' cells' + (nx*ny < w*h ? ' · cropped preview' : '') : 'Check dimensions';
+    let shapes = '';
+    if (valid) {
+        const size = Math.min(338 / (nx+ny), 200 / ((nx+ny)/2+0.54));
+        const colors = ['#238a94','#35b5ae','#63d1b6','#9ce6bf','#e1df9b','#f7d48e'];
+        for (let y=0; y<ny; y++) for (let x=0; x<nx; x++) {
+            const px = 200 + ((ny-nx)/2+x-y)*size, py = 12 + (x+y)*size/2;
+            const top = colors[Math.floor(((7*x+11*y)%51)*colors.length/51)];
+            shapes += `<g transform="translate(${px} ${py}) scale(${size})" stroke="#123347" stroke-width="0.028" stroke-linejoin="round">
+                <path fill="#217281" d="M-1 .5 0 1 0 1.54 -1 1.04Z"/>
+                <path fill="#185267" d="M1 .5 0 1 0 1.54 1 1.04Z"/>
+                <path fill="${top}" d="M0 0 1 .5 0 1 -1 .5Z"/></g>`;
+        }
+    }
+    byId('grid').innerHTML = shapes;
+    result.dataset.state = 'ready';
+    result.textContent = 'Ready to calculate';
+}
+cols.oninput = rows.oninput = preview;
+preview();
+byId('request').onsubmit = event => {
+    event.preventDefault();
+    button.disabled = cols.disabled = rows.disabled = true;
+    result.dataset.state = 'running';
+    result.textContent = 'Calculating…';
+    window.webkit.messageHandlers.strata.postMessage(cols.value+' '+rows.value+'\n');
+};
+window.onStrataResult = response => {
+    button.disabled = cols.disabled = rows.disabled = false;
+    const errors = {2:'Enter positive whole numbers without leading zeroes.',
+                    3:'Grid exceeds the 4,096-cell limit.', 4:'Input or output failed.'};
+    result.dataset.state = response.code === 0 ? 'ok' : 'error';
+    result.textContent = response.code === 0 ? response.output.trim()+' L'
+        : response.error || errors[response.code] || 'Calculation failed.';
+};
+</script>
+</html>

@@ -27,3 +27,10 @@ demo: all
 test: all echo
 	bash examples/pore-volume/tests/run.sh $(EXAMPLE)
 	python3 -m unittest discover -s tests -v
+
+.PHONY: browser test-browser
+browser: all
+	/usr/bin/python3 -m browser
+
+test-browser: all
+	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a /usr/bin/python3 -m unittest tests.browser_smoke -v
