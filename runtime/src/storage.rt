@@ -1,0 +1,18 @@
+//! Frame 4 checks the final UTF-8 byte count of one replacement.
+//! No filenames or application data enter the runtime.
+#[unconfined]
+pub fn decide() -> u8 {
+    let slot = core::next_byte();
+    let lo = core::next_byte();
+    let mid = core::next_byte();
+    let hi = core::next_byte();
+    if (slot != 1 && slot != 2) || lo < 0 || mid < 0 || hi < 0 ||
+        core::next_byte() != -1 { return 64; }
+    let limit = if slot == 1 { 65536i32 } else { 262144i32 };
+    let size = lo + 256 * mid + 65536 * hi;
+    if size > limit { return 75; }
+    if !core::put_byte((limit % 256) as u8) ||
+        !core::put_byte(((limit / 256) % 256) as u8) ||
+        !core::put_byte((limit / 65536) as u8) { return 74; }
+    0
+}

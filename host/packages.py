@@ -14,6 +14,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from .storage import Storage
 from .targets import ADAPTERS, TARGETS, LaunchError, native_target
 
 MAGIC = b"STRATA\x00\x01"
@@ -73,7 +74,11 @@ class Package:
     raw: bytes
     manifest: dict
     files: dict
-    publisher: str
+    publisher_id: str
+
+    @property
+    def publisher(self):
+        return self.publisher_id[:16]
 
     @property
     def identity(self):
@@ -119,12 +124,13 @@ def verify(raw, public_key, target):
                     and binary[18:20] == b"\x3e\x00", "Expected a Linux x86-64 executable.")
     except (KeyError, TypeError, ValueError, EOFError, zipfile.BadZipFile, NotImplementedError) as exc:
         raise PackageError("Invalid archive, manifest or UI encoding.") from exc
-    return Package(raw, manifest, files, hashlib.sha256(public_key).hexdigest()[:16])
+    return Package(raw, manifest, files, hashlib.sha256(public_key).hexdigest())
 
 
 class Store:
     def __init__(self, profile=None):
         root = Path(profile or os.environ.get("STRATA_PROFILE") or Path.home()/".local/share/strata")
+        self.root = root
         self.apps = root / "apps"
         self.trust = root / "trust" / "local.pub"
 
@@ -180,7 +186,16 @@ class Store:
         with self.use(key) as package:
             return package
 
-    def remove(self, key, identity):
+    def clear_cache(self, key, identity):
+        with self.use(key, removing=True) as app:
+            require(app.identity == identity, "App changed. Refresh the library.")
+            Storage(self.root, app).clear("cache")
+
+    def remove(self, key, identity, *, delete_data=False):
         with self.use(key, removing=True) as package:
             require(package.identity == identity, "App changed. Refresh the library.")
+            storage = Storage(self.root, package)
+            storage.clear("cache")
+            if delete_data:
+                storage.clear("data")
             self.path(key).unlink()

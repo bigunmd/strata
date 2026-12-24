@@ -61,7 +61,7 @@ class RuntimeFrame(unittest.TestCase):
         valid = frame()
         for end in range(len(valid)):
             self.check(valid[:end], 64)
-        for data in [valid + b"x", b"\x04" + valid[1:], frame(protocol=3), frame(rows=[]),
+        for data in [valid + b"x", b"\x05" + valid[1:], frame(protocol=3), frame(rows=[]),
                      frame(protocol=1), frame(grants=4), frame(adapters=16), frame(b"../echo"),
                      frame(rows=[(b"", 1, 1, 1)]), frame(rows=[(b"cpu", 3, 1, 1)]),
                      frame(rows=[(b"cpu", 1, 1, 2)]), frame(rows=[(b"cpu", 1, 3, 1)]),
