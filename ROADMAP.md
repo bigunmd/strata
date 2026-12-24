@@ -4,7 +4,7 @@ Prefer Rattle for platform decisions. Move one decision at a time and keep shipp
 
 ## Starting point
 
-On Linux x86-64, the [Rattle runtime](runtime/src/main.rt) selects the module and checks protocol, grants and input length. [Stage 0](scripts/build.sh) uses `--unproved`. There is no formal verification or OS sandbox.
+On Linux x86-64, the [Rattle runtime](runtime/src/main.rt) selects the module and checks protocol, grants and input length. [Stage 0](scripts/build.sh) uses `--unproved`. The [Linux sandbox](docs/linux-sandbox.md) applies after admission. There is no formal verification.
 
 The [Python host](host/launcher.py) verifies the package and starts the approved process. [GTK and WebKit](browser/window.py) display JavaScript apps. [Pressure Lab](examples/pressure-lab/README.md) compares a Web Worker with C++/OpenMP and CUDA. [Signed packages](docs/packages.md) support trusted local apps and a loopback link demo only.
 
@@ -33,8 +33,9 @@ The [Python host](host/launcher.py) verifies the package and starts the approved
 - [x] [Keep independent app tabs](examples/pressure-lab/tests/browser_tabs.py), open the library and standalone Task Manager from the menu and reconnect a closed owner without overwriting a sibling tab.
 
 - [x] [Monitor and stop native tasks](examples/pressure-lab/tests/browser_tasks.py). Reopen the same job, stop the process group, release the package and run again. [Test startup and completion races](examples/pressure-lab/tests/test_jobs.py).
-- [ ] Before running untrusted third-party code, enforce Linux filesystem and network isolation plus CPU, memory, disk and time limits. Test direct OS access outside the storage API. Refuse launch when enforcement is unavailable.
-- [ ] Evaluate GPU access separately. Keep untrusted GPU jobs disabled until device access, resource limits and cleanup on cancellation are demonstrably enforced.
+- [x] [Apply Linux isolation](tests/test_linux_sandbox.py) to native processes. Deny filesystem writes, restrict reads, block sockets and limit CPU, memory, tasks, elapsed time and output. Refuse launch without enforcement.
+- [x] Limit [WSL GPU access](docs/linux-sandbox.md#shared-gpu-exception) to a reviewed binary with a separate grant. Keep the shared-driver limitation visible.
+- [ ] Keep untrusted code disabled pending independent review of the host and sandbox. Require GPU isolation, device quotas and verifiable cleanup before expanding GPU support.
 
 ## Delivery and portability
 

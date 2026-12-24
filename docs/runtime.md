@@ -2,7 +2,7 @@
 
 ## Setup
 
-Use x86-64 Linux with AVX2, Git, Bash, Make, GNU utilities, GCC, G++ with OpenMP, curl, pkg-config, rustup and uv. The project path must have no spaces. For Ubuntu 24.04 the GUI needs a Linux display (WSLg works), GTK 3, WebKitGTK 4.1 and their typelibs, GLib and Cairo development files, and GIRepository 2.0. Tests use Xvfb and xauth. CUDA execution needs a compatible NVIDIA driver exposed as `libcuda.so.1`. The build does not require nvcc.
+Use x86-64 Linux with AVX2, Git, Bash, Make, GNU utilities, GCC, G++ with OpenMP, curl, pkg-config, rustup and uv. The project path must have no spaces. For Ubuntu 24.04 the GUI needs a Linux display (WSLg works), GTK 3, WebKitGTK 4.1 and their typelibs, GLib and Cairo development files, and GIRepository 2.0. Tests use Xvfb and xauth. Native execution requires [Linux sandbox v1](linux-sandbox.md#requirements). CUDA requires the reviewed module and compatible NVIDIA WSL driver files. The build does not require nvcc.
 
 Run `make setup` once with network access. Run `make browser` or `make test` offline after setup.
 
@@ -22,7 +22,7 @@ To check the active interpreter and bindings after setup:
 1. A registered page can request a mode and input. The browser binds the request to the current app and tab. The [GTK dialog](../browser/permissions.py) collects the user’s selection before a calculation starts.
 2. The [host](../host/launcher.py) obtains the actual target and checks for a local runtime adapter. It reads a trusted bundled manifest or locks and rechecks the signed package, including its identity, file inventory and platform compatibility. WSL 2 reports Linux.
 3. The [encoder](../host/selection.py) keeps a private list of file references and sends **all** declared variants to [Rattle](../runtime/src/selection.rt). Rattle matches the exact mode and platform, checks file availability, permission and payload, then returns one row ID or a reason for denial.
-4. Only a successful, well-formed reply can start a process. The host resolves the ID against the same list, rejects foreign or unavailable files and passes the checked bytes without a shell. Installed apps run from a private temporary file under the package lock. The runtime and bundled apps have five-second timeouts. Packaged jobs have a 120-second timeout and stream progress events.
+4. Only a successful, well-formed reply can start a process. The host resolves the ID against the same list, rejects foreign or unavailable files and passes the checked bytes without a shell. The [sandbox adapter](../host/linux_sandbox.py) binds the approved file into a private read-only root. Installed apps use a temporary file under the package lock. The runtime and bundled apps have five-second timeouts. Packaged jobs have a 120-second timeout and stream progress events.
 
 ### Native actions
 
@@ -72,6 +72,6 @@ Switching tabs keeps each WebKit view alive. The host routes events by the ownin
 
 **Stop** targets a job ID in this window. The [Linux adapter](../host/linux_process.py) starts each admission or app process in a separate session. The worker checks for cancellation before spawn and while draining both output streams. It signals only its own process group with SIGKILL before reaping the leader. This is a forced stop. A task that has already completed in the worker keeps its outcome even if GTK has not displayed it yet. The [job controller](../host/jobs.py) reports cancellation after releasing the package lock and temporary executable, discards partial output and ignores late events. Cancelling also retires unused launches in the action.
 
-Process groups cover ordinary children in the same group. They cannot contain programs that detach into another session. Stopping cannot undo file writes or guarantee when a device driver will reclaim every GPU resource.
+The sandbox blocks process forks and session changes. A [test](../tests/test_linux_sandbox.py) checks scope cleanup on cancellation. Stopping cannot undo file writes or guarantee when a device driver will reclaim every GPU resource.
 
-The executable and local app files must be trusted. This is a launch policy, with no OS sandbox, syscall restrictions, process resource quotas or device isolation. A GPU grant authorizes a CUDA helper that also runs host code. Direct execution outside Strata bypasses the gate. Only trusted local files and the [loopback demo](packages.md#try-local-links) are supported.
+Use trusted apps only. The [sandbox policy and limits](linux-sandbox.md) cover native app processes started by Strata. The GPU profile shares the host driver. Direct execution outside Strata bypasses these controls. Only trusted local files and the [loopback demo](packages.md#try-local-links) are supported.

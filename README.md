@@ -10,7 +10,7 @@ Strata is an experimental browser for signed apps that combine a web UI with nat
 
 ## Distribution and launch roadmap
 
-Opening a link only displays a page. The prototype supports local links and separate native grants. Public distribution and OS isolation are planned.
+Opening a link only displays a page. The prototype supports local links and separate native grants. Public distribution remains planned.
 
 ```mermaid
 flowchart LR
@@ -39,7 +39,7 @@ flowchart LR
 
 ## Run the current prototype
 
-The [Python host](host/launcher.py) starts a separate process after approval. Use only trusted apps. Native code runs as your Linux user without an OS sandbox. The [Rattle stage 0 build](scripts/build.sh) uses `--unproved` and provides no formal verification.
+Use trusted apps only. The [Linux sandbox](docs/linux-sandbox.md) requires Bubblewrap, seccomp and a systemd user manager with cgroup v2. Only approved GPU binaries can use the shared WSL driver. The [Rattle stage 0 build](scripts/build.sh) uses `--unproved` and provides no formal verification.
 
 ```sh
 cd ~/github/strata

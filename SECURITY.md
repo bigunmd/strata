@@ -11,5 +11,6 @@ Include the commit, platform, affected component, observed behavior and potentia
 ## Trust boundaries
 
 - Run only trusted applications. A package signature authenticates its publisher and contents. It does not establish that the code is safe.
-- The [Rattle runtime](runtime/src/main.rt) checks native launch requests. The stage 0 build skips program proofs. There is no OS sandbox. Native programs run with your Linux account's permissions.
+- The [Rattle runtime](runtime/src/main.rt) checks native launch requests. The stage 0 build skips program proofs. The [Linux sandbox](docs/linux-sandbox.md) restricts native app files, system calls, network and resource use. Launch fails if required controls are unavailable. The browser, installer and admission code remain trusted host components.
+- The GPU profile additionally requires a reviewed executable digest. It exposes the shared WSL driver and lacks GPU memory and compute quotas. Keep untrusted native code disabled.
 - The [local link demo](docs/packages.md#link-boundaries) is for single-user development. Other local processes can contact its loopback endpoints.

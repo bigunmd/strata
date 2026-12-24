@@ -32,12 +32,12 @@ The nonnegative weights sum to one. Each step is a convex combination of existin
 
 ## Measurement
 
-- **Elapsed** runs from dispatch to the complete float32 field in JavaScript. It includes worker or process startup, Rattle admission for native runs, progress transport and final result decoding. CUDA also includes driver setup, PTX compilation or cache lookup, host-to-device initialization, sixteen device-to-host field copies and synchronization. The permission decision finishes before timing starts. Presentation and subsequent replay are outside the timing.
+- **Elapsed** runs from dispatch to the complete float32 field in JavaScript. It includes worker or process startup, Rattle admission and Linux sandbox setup for native runs, progress transport and final result decoding. CUDA also includes driver setup, PTX compilation with the disk cache disabled, host-to-device initialization, sixteen device-to-host field copies and synchronization. The permission decision finishes before timing starts. Presentation and subsequent replay are outside the timing.
 - **Steps/s** divides the number of whole-grid updates by elapsed seconds. **UI gap** measures the longest observed interval between animation frames during the run, including the last delivery. This measures responsiveness of the page, not input latency. Hidden or restored runs lack a reliable gap.
 - **Max Δ bar** compares every final cell against the Web result for the same inputs. All solvers use binary32, the same sum order and exact power-of-two weights. The 0.001 bar acceptance threshold allows about 33 float32 spacings near 400 bar and is far below the 5 bar control increment. A separate test compares a small asymmetric case to a double-precision implementation. Ratios are Web elapsed divided by mode elapsed and appear only for matching fields.
-- Parallel CPU uses up to 12 threads by default to leave scheduling room for the UI. Set `OMP_NUM_THREADS` before launching to override this up to the processor count. The CUDA helper uses the first visible NVIDIA device. Driver errors appear in the page. There is no CPU fallback in GPU mode.
+- The Linux sandbox limits parallel CPU to eight logical CPUs and clears inherited OpenMP settings. The [reviewed CUDA helper](../../docs/linux-sandbox.md#shared-gpu-exception) uses the shared WSL driver on the first visible NVIDIA device. Driver errors appear in the page. There is no CPU fallback in GPU mode.
 
-## Local observations
+## Historical measurements before sandbox v1
 
 Three consecutive comparisons in WSLg on an Intel Core i5-14600KF and GeForce RTX 4080 SUPER, with CPython 3.15.3 and WebKitGTK 2.52.6. The grid was 384 × 192, with 8,192 steps and wells at 380 and 120 bar. The table gives median values per column. All three native fields matched Web exactly in all runs.
 

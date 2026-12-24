@@ -14,12 +14,12 @@ Open **☰ → Task Manager** from any tab. Each browser window runs one native 
 
 ## Native permissions
 
-Choose a calculation to review missing CPU or GPU access. A GPU grant also allows native host code. Native programs can access your files with your user permissions. There is no OS sandbox.
+Choose a calculation to review missing CPU or GPU access. The [Linux sandbox](linux-sandbox.md) is mandatory for native runs. GPU access additionally requires a reviewed binary and exposes the shared driver without VRAM quotas. Use only trusted packages.
 
 - **Web only** skips all native modes for this comparison. **Use existing only** skips modes that need a new grant.
 - **Allow once** covers the approved launches for this action and input.
 - **Allow until tab closes** lasts for this tab, including while switching tabs. Reloading or closing it clears temporary grants.
-- **Remember for this app** explicitly stores selected capabilities for every tab and future sessions in this profile. Strata checks the publisher, app ID, exact signed bytes and installation instance. Replacement or reinstallation resets access. Permissions stay outside exports and moved app data. The unsigned bundled example supports only temporary access.
+- **Remember for this app** explicitly stores selected capabilities for every tab and future sessions in this profile. Strata checks the publisher, app ID, exact signed bytes and installation instance. Replacement or reinstallation resets access. Grants from before sandbox v1 require fresh approval. Permissions stay outside exports and moved app data. The unsigned bundled example supports only temporary access.
 
 Use **☰ → App library → Revoke CPU** or **Revoke GPU** to remove that capability for future launches in all tabs, including pending comparison modes. A running process can finish. **Return to tab** preserves edits.
 
@@ -40,7 +40,7 @@ Older signed apps such as Pressure Lab 1.0 and 1.1 use **Native access…** to e
 - **Export save…** copies just the current UTF-8 data record to a new file outside managed storage. JSON records get a suggested `.json` name. Existing files are never overwritten.
 - **Import save…** opens a native file chooser for apps with a signed `[save]` schema. Strata checks the data quota, UTF-8 JSON, exact fields, unique keys and integer values before review. Each field declares a list of choices or an inclusive range with a step. See [Pressure Lab](../examples/pressure-lab/app.toml). Confirmation commits the reviewed values atomically to the current data folder, closes all tabs of this app and clears its last result. Reopen to load the save. Cancellation or failure preserves both the old record and the live page. No paths or permissions come from the imported file.
 
-Use a trusted local filesystem supporting hard links and atomic rename. The host holds the package lock, copies and verifies the records, switches a profile-local location record, then removes only matching old copies. A process interruption can leave extra copies. Check the active path before cleaning up. A conflicting folder blocks a move. Keep the hidden `.strata-owner` marker and mount path intact. If a drive is unavailable, reconnect it at the same path and choose **Refresh**. Strata will not silently start a new save elsewhere. This protects app API access within a trusted profile. It provides no OS sandbox or protection from local software changing files.
+Use a trusted local filesystem supporting hard links and atomic rename. The host holds the package lock, copies and verifies the records, switches a profile-local location record, then removes only matching old copies. A process interruption can leave extra copies. Check the active path before cleaning up. A conflicting folder blocks a move. Keep the hidden `.strata-owner` marker and mount path intact. If a drive is unavailable, reconnect it at the same path and choose **Refresh**. Strata will not silently start a new save elsewhere. This protects app API access within a trusted profile. Separate local software with access to the same profile can still change files.
 
 ## Build a local example
 
@@ -92,4 +92,4 @@ The archive contains `app.toml`, `index.html`, listed local JS/CSS resources, an
 
 Installation links a fully written temporary file into the app directory without replacing existing files. The browser reads UI bytes directly from the archive. After Rattle approval it writes only the selected executable to a private temporary directory under a fixed name and removes it after the job. A shared lock on the installed copy prevents removal during native execution.
 
-Only trusted local apps are supported. Signatures authenticate the publisher and file contents. They cannot establish that code is safe. Native programs have the user's filesystem and process permissions, including potential access to developer files. No OS sandbox, arbitrary remote installation, key rotation service or public SDK is provided.
+Only trusted local apps are supported. Signatures authenticate the publisher and file contents. They cannot establish that code is safe. Linux limits the native child separately from the browser and its storage API. Arbitrary remote installation, key rotation and a public SDK remain out of scope.
