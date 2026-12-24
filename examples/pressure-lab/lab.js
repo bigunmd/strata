@@ -7,7 +7,7 @@ const modes={
 const ids=Object.keys(modes);
 const params=[...document.querySelectorAll('.param')];
 const post=data=>window.webkit.messageHandlers.strata.postMessage(JSON.stringify(data));
-const allowed=key=>!modes[key].grant || grants[modes[key].grant];
+let actionReply=null;
 const fmt=n=>Math.round(n).toLocaleString('en-US');
 const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
 let grants={}, busy=false, results={}, current=null, queuedFrame=null, nextDraw=0;
@@ -22,9 +22,9 @@ function updateRows(){
     for(const key of ids){
         const mode=modes[key], row=$('row-'+key), result=results[key];
         const button=row.querySelector('button');
-        button.textContent=allowed(key)?'Run':'Locked';
-        button.disabled=busy || !allowed(key);
-        button.title=allowed(key)?'Run '+mode.name:'Enable Native '+mode.grant.toUpperCase()+' in the toolbar';
+        button.textContent='Run';
+        button.disabled=busy;
+        button.title=mode.grant && !grants[mode.grant]?'Ask Strata for '+mode.grant.toUpperCase()+' access':'Run '+mode.name;
         row.classList.toggle('active',current?.mode===key);
         if (key==='multi' && result?.threads) row.cells[0].textContent='CPU · '+result.threads+' threads';
         const values=['—','—','—','—','—'];
@@ -54,10 +54,10 @@ function updateRows(){
     }
     $('save').disabled=$('load').disabled=busy || !storageEnabled;
     $('compare').disabled=busy;
-    $('compare').textContent=grants.cpu||grants.gpu?'Compare available modes':'Run Web Worker';
-    $('permission').textContent=grants.cpu&&grants.gpu?
-        'All four modes enabled. Native jobs continue when you close this tab.':
-        'Web needs no grant. Enable '+[!grants.cpu?'Native CPU':'',!grants.gpu?'Native GPU':''].filter(Boolean).join(' and ')+' above for more modes.';
+    const active=['cpu','gpu'].filter(k=>grants[k]).map(k=>k.toUpperCase());
+    $('permission').textContent=active.length?
+        'Allowed for this tab: '+active.join(' + ')+'. Manage access in App library.':
+        'Web is always available. Choose CPU and GPU access when you compare.';
     for(const el of params) el.disabled=busy;
     $('play').disabled=$('timeline').disabled=busy || !finalField;
 }
@@ -125,7 +125,7 @@ function native(data){
     } else if(data.state==='running') status(current.name+' · Running');
 }
 
-async function measure(mode,resume){
+async function measure(mode,resume,ticket){
     const input=model().join(' ')+'\n';
     const [w,steps]=model();
     resetMap();
@@ -139,7 +139,7 @@ async function measure(mode,resume){
         const field=await (mode==='web'?web():new Promise((resolve,reject)=>{
             Object.assign(run,{resolve,reject});
             if(resume) native(resume);
-            else post({type:'run',mode,input});
+            else post({type:'run',mode,input,ticket});
         }));
         const ms=resume?run.hostMs:performance.now()-run.start;
         if(field.length!==w*w/2 || frames.length!==17) throw new Error('Incomplete result');
@@ -163,10 +163,32 @@ async function measure(mode,resume){
 async function runModes(list,resume=null){
     if(busy) return;
     busy=true;
-    if(list.length>1) results={};
+    let ticket=null;
+    const requested=list.filter(k=>k!=='web');
+    if(!resume && requested.length){
+        status('Waiting for Strata');
+        updateRows();
+        const action=await new Promise(resolve=>{
+            actionReply=resolve;
+            post({type:'authorize',modes:requested,input:model().join(' ')+'\n'});
+        });
+        ticket=action.ticket;
+        list=list.filter(k=>k==='web'||action.modes?.includes(k));
+        if(action.error || !list.length){
+            busy=false;
+            status(action.error || 'Native access declined',!!action.error);
+            updateRows();
+            return;
+        }
+    }
+    if(requested.length>1) results={};
     $('detail').textContent=resume?'* Restored job. Host elapsed time only. Run again for a comparable UI measurement.':
         'UI gap = longest animation frame interval. Ratios require a matching Web field (within 0.001 bar).';
-    for(const mode of list) await measure(mode,resume);
+    try {
+        for(const mode of list) await measure(mode,resume,ticket);
+    } finally {
+        if(ticket) post({type:'finish',ticket});
+    }
     busy=false;
     updateRows();
     const failed=list.find(k=>results[k]?.error);
@@ -179,6 +201,12 @@ async function runModes(list,resume=null){
 }
 
 window.onStrataResult=data=>{
+    if(data.action){
+        const resolve=actionReply;
+        actionReply=null;
+        resolve?.(data.action);
+        return;
+    }
     if(data.storage) {received(data.storage); return;}
     if(data.permissions){grants=data.permissions; updateRows();}
     else if('restore' in data){
@@ -212,7 +240,7 @@ for(const el of params) el.oninput=()=>{
 };
 $('save').onclick=saveScenario;
 $('load').onclick=()=>loadScenario();
-$('compare').onclick=()=>runModes(ids.filter(allowed));
+$('compare').onclick=()=>runModes(ids);
 resetMap();
 updateRows();
 requestAnimationFrame(tick);

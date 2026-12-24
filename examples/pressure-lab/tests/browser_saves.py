@@ -15,7 +15,7 @@ class ScenarioBrowser(BrowserTestCase):
     def open_lab(self):
         self.window.library.open_buttons["pressure-lab"].clicked()
         self.wait_for(lambda: self.window.connected and not self.window.view.is_loading())
-        self.assertFalse(self.window.cpu.get_active() or self.window.gpu.get_active())
+        self.assertFalse(self.window.access.tab)
 
     def dialog(self):
         def visible():
@@ -30,8 +30,9 @@ class ScenarioBrowser(BrowserTestCase):
         self.window.show_all()
         self.open_lab()
         self.wait_for(lambda: self.js("!!results.web && !busy") == "true")
-        self.window.cpu.set_active(True)
-        self.window.gpu.set_active(True)
+        self.js("$('row-single').querySelector('button').click(); 'ok'")
+        self.decide("cpu", tab=True, expected=("cpu",))
+        self.wait_for(lambda: self.js("!!results.single?.field && !busy") == "true")
         self.js("""$('width').value='256'; $('steps').value='4096';
                    $('high').value='355'; $('low').value='135'; $('low').oninput();
                    $('row-web').querySelector('button').click(); 'ok'""")

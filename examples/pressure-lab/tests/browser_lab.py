@@ -25,11 +25,9 @@ class LabBrowser(BrowserTestCase):
 
     def test_comparison(self):
         window = self.window
-        self.assertEqual(self.js("$('row-cuda').querySelector('button').disabled"), "true")
-        window.cpu.set_active(True)
-        window.gpu.set_active(True)
-        self.wait_for(lambda: self.js("grants.gpu && grants.cpu") == "true")
+        self.assertEqual(self.js("$('row-cuda').querySelector('button').disabled"), "false")
         self.js("$('compare').click(); 'ok'")
+        self.decide("cpu", "gpu")
         self.wait_for(lambda: self.js("!busy") == "true")
         summary = self.js("""JSON.stringify(ids.map(k=>{
             const r=results[k];
@@ -51,11 +49,10 @@ class LabBrowser(BrowserTestCase):
 
     def test_close_and_return(self):
         window = self.window
-        window.cpu.set_active(True)
-        self.wait_for(lambda: self.js("!!grants.cpu") == "true")
         with patch.object(jobs, "launch", wraps=jobs.launch) as launch:
             self.js("""$('width').value='1024'; $('steps').value='16384';
                        $('steps').oninput(); $('row-single').querySelector('button').click(); 'ok'""")
+            self.decide("cpu", tab=True, expected=("cpu",))
             self.wait_for(lambda: window.jobs.active == "pressure-lab")
             job = window.jobs.latest["pressure-lab"]
             self.wait_for(lambda: len(job["events"]) >= 2)
@@ -67,7 +64,7 @@ class LabBrowser(BrowserTestCase):
             print("Closed tab:", window.empty.get_label())
             window.empty.clicked()
             self.ready()
-            self.assertFalse(window.cpu.get_active())
+            self.assertFalse(window.access.tab)
             self.assertEqual(job["state"], "running")
             self.wait_for(lambda: self.js("current?.id") == str(job["id"]))
             self.wait_for(lambda: self.js("!!results.single?.field && !busy") == "true")
@@ -114,7 +111,7 @@ class PackageLifecycle(BrowserTestCase):
         self.library.open_buttons["pressure-lab"].clicked()
         win = self.window
         self.wait_for(lambda: win.connected and not win.view.is_loading())
-        self.assertFalse(win.cpu.get_active() or win.gpu.get_active())
+        self.assertFalse(win.access.tab)
         self.wait_for(lambda: self.js("!!results.web && !busy") == "true")
 
     def test_in_window_install_remove_reinstall(self):
@@ -134,9 +131,8 @@ class PackageLifecycle(BrowserTestCase):
         error.response(Gtk.ResponseType.CLOSE)
         self.assertEqual(self.store.get("pressure-lab").identity, self.app.identity)
         self.open_installed()
-        win.cpu.set_active(True)
-        self.wait_for(lambda: self.js("!!grants.cpu") == "true")
         self.js("$('row-single').querySelector('button').click(); 'ok'")
+        self.decide("cpu", tab=True, expected=("cpu",))
         self.wait_for(lambda: win.jobs.active == "pressure-lab")
         win.apps.clicked()
         self.assertFalse(self.library.remove_buttons["pressure-lab"].get_sensitive())

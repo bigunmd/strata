@@ -1,17 +1,28 @@
 id = "pressure-lab"
-version = "1.1.0"
+version = "1.2.0"
 resources = ["app.css", "lab.js", "map.js", "scenario.js", "worker.js"]
 title = "Pressure Lab"
 protocol = 2
+actions = 1
+
+[save]
+version = [1]
+width = [256, 384, 512, 768, 1024]
+steps = [1024, 4096, 8192, 16384, 32768]
+high = { min = 260, max = 400, step = 5 }
+low = { min = 100, max = 240, step = 5 }
 
 [modes.single]
+label = "Single-threaded solver"
 requires = "cpu"
 variants.linux-x86_64 = "pressure-one"
 
 [modes.multi]
+label = "Parallel solver"
 requires = "cpu"
 variants.linux-x86_64 = "pressure-many"
 
 [modes.cuda]
+label = "CUDA solver"
 requires = "gpu"
 variants.linux-x86_64 = "pressure-cuda"

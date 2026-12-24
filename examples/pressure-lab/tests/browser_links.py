@@ -60,7 +60,7 @@ class LinkBrowser(BrowserTestCase):
     def ready(self):
         self.wait_for(lambda: self.presenter.window and self.presenter.window.connected)
         self.window = self.presenter.window
-        self.assertFalse(self.window.cpu.get_active() or self.window.gpu.get_active())
+        self.assertFalse(self.window.access.tab)
         self.wait_for(lambda: self.js("!!results.web && !busy") == "true")
         self.assertEqual(self.window.jobs.sequence, 0)
 
@@ -78,9 +78,8 @@ class LinkBrowser(BrowserTestCase):
         self.review().response(Gtk.ResponseType.ACCEPT)
         self.ready()
         self.assertEqual(self.store.get("pressure-lab").identity, self.app.identity)
-        self.window.cpu.set_active(True)
-        self.wait_for(lambda: self.js("!!grants.cpu") == "true")
         self.js("$('row-single').querySelector('button').click(); 'ok'")
+        self.decide("cpu", tab=True, expected=("cpu",))
         self.wait_for(lambda: self.js("!!results.single?.field && !busy") == "true")
         self.close_app()
         self.await_button("Open in Strata")
