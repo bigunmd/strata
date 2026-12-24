@@ -21,7 +21,9 @@ The [Python host](host/launcher.py) verifies the package and starts the approved
 - [x] Scope the [storage API](docs/packages.md#app-storage) by profile, publisher and app. [Test](examples/pressure-lab/tests/test_storage.py) quota enforcement and failed replacements.
 - [x] [Restart Pressure Lab](examples/pressure-lab/tests/browser_saves.py) with saved grid, steps and well pressures. Keep native grants off and measurements empty.
 - [x] Preview removal sizes and keep saved data by default. [Test cancellation, deletion and recovery](examples/pressure-lab/tests/browser_saves.py) after reinstall by the same publisher.
-- [ ] Export and import only through user-selected files. Invalid imports leave the current scenario intact.
+- [x] Show the data path, open the folder and [move one app's records](examples/pressure-lab/tests/test_locations.py) between volumes with a return to default. Keep the location across restarts.
+- [x] [Export a save](examples/pressure-lab/tests/browser_locations.py) to a user-selected new file without cache, keys or permissions.
+- [ ] Import only through a user-selected file. Invalid imports leave the current scenario intact.
 - [ ] Show grants alongside storage on the app card. Revoking CPU or GPU blocks the next matching launch.
 - [ ] Test a permissions flow alongside the current toolbar design. Explain CPU and GPU needs at install time. Ask on first use, with one comparison prompt and separate choices for each capability. Try one-time and session grants, keep Web available after denial, manage grants on the app card and ask again after a package change.
 

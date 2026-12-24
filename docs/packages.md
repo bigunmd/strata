@@ -14,6 +14,14 @@ Open **App library → Install package…**, choose a local `.strata` file, and 
 - The [host](../host/storage.py) rechecks the installed package against the tab, then derives the location from the profile, full publisher key fingerprint and app ID. Versions share records. Apps cannot supply paths. Each successful write replaces one UTF-8 record atomically. Concurrent writers should expect the last replacement to win.
 - [Rattle](runtime.md#storage-frame-4) checks the encoded length before each write. These quotas cover the API only. Native programs can still access files directly with the user's OS permissions.
 
+### Manage files in the app library
+
+- **Open data folder** opens the selectable path in Windows Explorer on WSL or the Linux file manager. The default is `storage/<publisher fingerprint>/<app id>` inside the profile.
+- **Change location…** selects a local parent folder, for example a mounted drive. Review the full source and destination, then confirm. Only this app's save and cache move into a dedicated `Strata-<app id>-<scope>` child. **Use default** moves them back. Package files, keys, permissions and other apps stay put. Reinstalling with the same publisher keeps the location. Wait for active jobs before using these controls.
+- **Export save…** copies just the current UTF-8 data record to a new file outside managed storage. JSON records get a suggested `.json` name. There is no import yet. Existing files are never overwritten.
+
+Use a trusted local filesystem supporting hard links and atomic rename. The host holds the package lock, copies and verifies the records, switches a profile-local location record, then removes only matching old copies. A process interruption can leave extra copies. Check the active path before cleaning up. A conflicting folder blocks a move. Keep the hidden `.strata-owner` marker and mount path intact. If a drive is unavailable, reconnect it at the same path and choose **Refresh**. Strata will not silently start a new save elsewhere. This protects app API access within a trusted profile. It provides no OS sandbox or protection from local software changing files.
+
 ## Build a local example
 
 From the repository root, after `make setup`:

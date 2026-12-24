@@ -12,6 +12,8 @@ Choose **Save scenario** to replace the single save with the current grid, step 
 
 A completed run caches one 160 × 80 preview. Only matching settings show **Cached preview**. Run again for measurements and a full field. [Clear cache](../../docs/packages.md#app-storage) in the library keeps the scenario. Invalid saves leave controls unchanged.
 
+**App library → Export save…** writes the scenario as JSON. For example, `{"version":1,"width":256,"steps":4096,"high":355,"low":135}` describes a 256 × 128 grid with well pressures in bar. [Change location](../../docs/packages.md#manage-files-in-the-app-library) moves both the scenario and preview.
+
 ## Model
 
 Each cell starts at 250 bar. The outer boundary is held at 250 bar. Two circular wells have fixed user-selected pressures, centered at 11/32 and 21/32 of the width, at mid-height. The well radius is 1/32 of the width. Every free cell updates from the previous field using the explicit diffusion stencil below.
