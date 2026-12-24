@@ -1,5 +1,6 @@
 """A single local tab. Only trusted, registered app UI gets a WebKit view."""
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 import gi
@@ -9,16 +10,19 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, GLib, Gtk, WebKit2
 
+from host.jobs import Jobs
 from host.launcher import LaunchError, REGISTRY, launch, package
 
 
 class Browser(Gtk.Window):
     def __init__(self):
         super().__init__(title="Strata Browser")
-        self.set_default_size(1080, 770)
+        self.set_default_size(1220, 900)
         self.set_size_request(750, 600)
+        self.jobs = Jobs(GLib.idle_add, self.notify_job)
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.connect("destroy", self.close_worker)
+        self.connected = False
         self.view = None
         self.busy = False
 
@@ -42,6 +46,23 @@ class Browser(Gtk.Window):
         self.tab = Gtk.Label(name="tab")
         tabs.add(Gtk.Label(label="Strata", name="brand"))
         tabs.add(self.tab)
+        self.close_tab = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
+        self.close_tab.set_relief(Gtk.ReliefStyle.NONE)
+        self.close_tab.set_tooltip_text("Close tab and keep native job")
+        self.close_tab.connect("clicked", self.detach)
+        tabs.add(self.close_tab)
+        apps = Gtk.MenuButton(label="Local apps ▾", relief=Gtk.ReliefStyle.NONE)
+        menu = Gtk.Menu()
+        for key in REGISTRY["apps"]:
+            item = Gtk.MenuItem(label=package(key)[1]["title"])
+            item.connect("activate", lambda _, app=key: self.open_app(app))
+            menu.append(item)
+        menu.show_all()
+        apps.set_popup(menu)
+        tabs.pack_end(apps, False, False, 0)
+        self.empty = Gtk.Button()
+        self.empty.connect("clicked", lambda _: self.open_app(self.app_id))
+        self.empty.set_no_show_all(True)
         self.layout.pack_start(tabs, False, False, 0)
 
         bar = Gtk.Box(name="toolbar", spacing=10)
@@ -60,12 +81,20 @@ class Browser(Gtk.Window):
         bar.pack_start(self.address, True, True, 0)
         self.cpu = Gtk.Switch(valign=Gtk.Align.CENTER)
         self.cpu.set_tooltip_text("Allow CPU execution for this local tab")
-        bar.add(Gtk.Label(label="CPU access"))
+        bar.add(Gtk.Label(label="Native CPU"))
         bar.add(self.cpu)
+        self.gpu = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.gpu.set_tooltip_text("Allow GPU execution for this local tab")
+        bar.add(Gtk.Label(label="Native GPU"))
+        bar.add(self.gpu)
+        for switch in (self.cpu, self.gpu):
+            switch.connect("notify::active", self.permissions)
+        self.layout.pack_start(self.empty, True, True, 0)
         self.open_app(REGISTRY["home"])
 
     def close_worker(self, *_):
         self.view = None
+        self.jobs.close()
         self.worker.shutdown(wait=False, cancel_futures=True)
 
     def navigate(self, entry):
@@ -84,12 +113,58 @@ class Browser(Gtk.Window):
         dialog.connect("response", lambda widget, _: widget.destroy())
         dialog.show_all()
 
+    def detach(self, *_):
+        if self.view is not None:
+            self.view.destroy()
+            self.view = None
+        self.cpu.set_active(False)
+        self.gpu.set_active(False)
+        self.cpu.set_sensitive(False)
+        self.gpu.set_sensitive(False)
+        self.tab.set_text("Tab closed")
+        self.close_tab.set_sensitive(False)
+        self.update_empty()
+        self.empty.show()
+
+    def update_empty(self):
+        job = self.jobs.latest.get(self.app_id)
+        status = ""
+        if job:
+            done = job["state"] == "done"
+            fraction = max((e.get("fraction", 0) for e in job["events"]), default=0)
+            state = "Finished" if done else f"Running · {fraction:.0%}"
+            status = f"Native job #{job['id']} · {state}\n\n"
+        self.empty.set_label(status + "Reopen " + self.title_text + "  →")
+
+    def permissions(self, *_):
+        if self.view is not None and self.protocol == 2:
+            self.reply(self.view, {"permissions": {"cpu": self.cpu.get_active(), "gpu": self.gpu.get_active()}})
+
+    def notify_job(self, app_id, data):
+        if app_id == self.app_id:
+            if self.view is not None and self.connected:
+                self.reply(self.view, data)
+            elif self.empty.get_visible():
+                self.update_empty()
+
     def open_app(self, app_id):
         folder, manifest = package(app_id)
         html = (folder / "index.html").read_text(encoding="utf-8")
+        # Inline adjacent source files, keeping WebKit on about:blank without file access.
+        html = re.sub(r"<!-- include ([a-z0-9_-]+[.](?:js|css)) -->",
+                      lambda match: (folder / match[1]).read_text(encoding="utf-8"), html)
         if self.view is not None:
             self.view.destroy()
+            self.view = None
+        self.empty.hide()
+        self.connected = False
         self.app_id = app_id
+        self.protocol = manifest["protocol"]
+        self.title_text = manifest["title"]
+        self.close_tab.set_sensitive(True)
+        self.cpu.set_sensitive(True)
+        self.gpu.set_sensitive(self.protocol == 2)
+        self.gpu.set_active(False)
         self.tab.set_text(manifest["title"])
         self.cpu.set_active(False)
         self.address.set_text("strata://" + app_id)
@@ -125,6 +200,24 @@ class Browser(Gtk.Window):
         if view is not self.view or view.get_uri() != "about:blank":
             return
         value = message.get_js_value()
+        if self.protocol == 2:
+            try:
+                message = json.loads(value.to_string())
+                if not isinstance(message, dict):
+                    raise ValueError("Invalid message.")
+                if message.get("type") == "ready":
+                    self.connected = True
+                    self.permissions()
+                    self.reply(view, {"restore": self.jobs.latest.get(self.app_id)})
+                    return
+                mode, payload = message.get("mode"), message.get("input")
+                if (message.get("type") != "run" or not isinstance(mode, str)
+                        or not isinstance(payload, str) or len(payload.encode()) > 1024):
+                    raise ValueError("Invalid request.")
+                self.jobs.start(self.app_id, mode, payload, self.cpu.get_active(), self.gpu.get_active())
+            except ValueError as error:
+                self.reply(view, {"error": str(error)})
+            return
         if self.busy or not value.is_string():
             self.reply(view, {"error": "Invalid request or a task is still running."})
             return
@@ -146,4 +239,4 @@ class Browser(Gtk.Window):
 
     @staticmethod
     def reply(view, data):
-        view.evaluate_javascript(f"window.onStrataResult({json.dumps(data)})", -1, None, None, None)
+        view.evaluate_javascript(f"window.onStrataResult?.({json.dumps(data)})", -1, None, None, None)

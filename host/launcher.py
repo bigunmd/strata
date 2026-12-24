@@ -1,5 +1,8 @@
 """Trusted local registry and process adapter. No commands come from the UI."""
+import json
+import os
 import platform
+from threading import Thread
 import subprocess
 import tomllib
 from pathlib import Path
@@ -10,7 +13,7 @@ TARGETS = {"linux-x86_64", "windows-x86_64", "macos-aarch64", "macos-x86_64"}
 ADAPTERS = {"linux-x86_64": "strata-runtime"}
 ERRORS = {
     64: "Invalid launch request.",
-    65: "CPU access denied. Enable CPU access to run this app.",
+    65: "CPU access denied. Enable Native CPU in the toolbar.",
     66: "Request exceeds the runtime input limit.",
     74: "Runtime input error.",
 }
@@ -45,25 +48,69 @@ def package(app_id):
     return folder, tomllib.loads((folder / "app.toml").read_text(encoding="utf-8"))
 
 
-def launch(app_id, payload, allow_cpu=False):
+def _stream(binary, payload, progress):
+    # Only registered local programs can produce events. Drain the progress
+    # pipe in parallel so a large stdout field cannot block the simulation.
+    reader, writer = os.pipe()
+    errors = []
+
+    def drain():
+        with os.fdopen(reader, "rb") as stream:
+            for line in stream:
+                try:
+                    event = json.loads(line)
+                    if not isinstance(event, dict):
+                        raise ValueError
+                except ValueError:
+                    errors.append(line)
+                else:
+                    if progress:
+                        progress(event)
+
+    thread = Thread(target=drain)
+    thread.start()
+    try:
+        result = subprocess.run([binary], input=payload, stdout=subprocess.PIPE,
+                                stderr=writer, timeout=120)
+    finally:
+        os.close(writer)
+        thread.join()
+    result.stderr = b"".join(errors)
+    return result
+
+
+def launch(app_id, payload, allow_cpu=False, *, allow_gpu=False, mode=None, progress=None):
     _, manifest = package(app_id)
     target = native_target()
     if target not in ADAPTERS:
         raise LaunchError(f"No runtime adapter for {target}.")
     directory = ROOT / "build" / target
     runtime = directory / ADAPTERS[target]
-    binary = directory / select_variant(manifest["variants"], target)
+    version = manifest["protocol"]
+    if version == 1 and mode is None:
+        entry = manifest
+    elif version == 2 and mode in manifest["modes"]:
+        entry = manifest["modes"][mode]
+    else:
+        raise LaunchError("Unsupported app mode.")
+    capability = entry["requires"]
+    if capability not in ("cpu", "gpu"):
+        raise LaunchError("Unsupported capability.")
+    binary = directory / select_variant(entry["variants"], target)
     if not runtime.is_file() or not binary.is_file():
         raise LaunchError(f"Missing native build for {target}.")
-    if manifest["protocol"] != 1 or manifest["requires"] != "cpu":
-        raise LaunchError("Unsupported protocol or capability.")
 
     # Check the exact immutable bytes that the app will receive.
-    header = bytes([manifest["protocol"], 1, int(allow_cpu)])
+    requested, granted = (1, allow_cpu) if capability == "cpu" else (2, allow_gpu)
+    header = bytes([version, requested, requested if granted else 0])
     try:
         check = subprocess.run([runtime], input=header + payload, capture_output=True, timeout=5)
         if check.returncode:
+            if check.returncode == 65 and capability == "gpu":
+                raise LaunchError("GPU access denied. Enable Native GPU in the toolbar.")
             raise LaunchError(ERRORS.get(check.returncode, "Runtime failed."))
+        if version == 2:
+            return _stream(binary, payload, progress)
         return subprocess.run([binary], input=payload, capture_output=True, timeout=5)
     except subprocess.TimeoutExpired as exc:
         raise LaunchError("Process timed out.") from exc
