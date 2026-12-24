@@ -57,7 +57,7 @@ test-browser: all pressure python-env $(SDK_SAMPLE)
 	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest discover -s examples/pressure-lab/tests -p 'browser_*.py' -v
 
 # App builds stay optional. The browser does not load app makefiles.
-.PHONY: publisher pressure package
+.PHONY: publisher pressure package package-dual
 publisher: python-env
 	$(PY) -m scripts.package --publisher
 
@@ -66,6 +66,9 @@ pressure:
 
 package: pressure python-env
 	$(PY) -m scripts.package examples/pressure-lab
+
+package-dual: pressure python-env
+	$(PY) -m scripts.package examples/pressure-lab --dual
 
 .PHONY: serve stop-server
 serve: all python-env

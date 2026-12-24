@@ -26,7 +26,8 @@ class KeyPolicy:
         self.folder = store.trust.parent / "pins" / package.publisher_id
         self.pin = self.folder / (self.key + ".cert")
         self.pending = self.folder / (self.key + ".next")
-        self.authority, self.initial = split_trust(trusted(store))
+        self.local = package.local_trust is not None
+        self.authority, self.initial = split_trust(package.local_trust if self.local else trusted(store))
         check(sha256(self.authority).hexdigest() == package.publisher_id, "Publisher changed.")
         for path in (self.folder.parent, self.folder):
             check_directory(path, required=False)
@@ -34,7 +35,10 @@ class KeyPolicy:
     def floor(self):
         if regular(self.pin):
             current = certificate(self.authority, bounded(self.pin, MAX_CERT))
-            current.follows(self.initial)
+            # A local companion may already carry the *new* generation.
+            # unpack checked it separately. The package must also follow our pin.
+            if not self.local:
+                current.follows(self.initial)
             return current
         return self.initial
 

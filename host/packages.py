@@ -1,4 +1,5 @@
 """Signed local archives. Never extract paths supplied by an archive."""
+import fcntl
 import hashlib
 import io
 import os
@@ -8,17 +9,17 @@ import tempfile
 import tomllib
 import zipfile
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .grants import Grants
-from .key_policy import KeyPolicy, trusted
-from .locations import regular
-from .signatures import Certificate, unpack
-from .recovery import Recovery, needs_reset
+from .key_policy import KeyPolicy, bounded, trusted
+from .locations import atomic_write, check_directory, regular
+from .signatures import MAX_TRUST, Certificate, split_trust, unpack
+from .recovery import Recovery, needs_reset, sync_directory
 from .transport import endpoint
 from .imports import valid_schema
 from .storage import Storage
@@ -99,6 +100,7 @@ class Package:
     files: dict
     publisher_id: str
     cert: Certificate | None = None
+    local_trust: bytes | None = None
 
     @property
     def signing(self):
@@ -203,34 +205,90 @@ class Store:
             KeyPolicy(self, package).inspect(package)
         return package
 
-    def inspect(self, path):
+    @staticmethod
+    def read_file(path):
         require(path.is_file() and not path.is_symlink() and path.suffix == ".strata",
                 "Choose a regular .strata file.")
         with path.open("rb") as source:
-            return self.verify(source.read(LIMIT+1))
+            raw = source.read(LIMIT+1)
+        require(len(raw) <= LIMIT, "Package exceeds file limits.")
+        return raw
+
+    def inspect(self, path):
+        return self.verify(self.read_file(path))
+
+    def local_candidate(self, raw, public):
+        """Only the native file chooser may offer a separate local public key."""
+        check_directory(self.trust.parent, required=False)
+        package = replace(verify(raw, public, native_target()), local_trust=public)
+        if regular(self.trust):
+            primary = trusted(self)
+            authority = primary if len(primary) == 32 else split_trust(primary)[0]
+            require(package.publisher_id != hashlib.sha256(authority).hexdigest(),
+                    "Use the configured publisher policy for this app.")
+        if package.cert:
+            KeyPolicy(self, package).inspect(package)
+        return package
+
+    def approval_path(self, key):
+        folder = self.trust.parent / "approved"
+        for part in (folder.parent, folder):
+            check_directory(part, required=False)
+        return folder / (self.path(key).stem + ".pub")
+
+    def _installed(self, key, raw):
+        record = self.approval_path(key)
+        if not regular(record):
+            return self.verify(raw)
+        saved = bounded(record, 32 + MAX_TRUST)
+        require(hashlib.sha256(raw).digest() == saved[:32],
+                "Installed bytes differ from the approved local package.")
+        return self.local_candidate(raw, saved[32:])
+
+    @contextmanager
+    def _changing_apps(self):
+        directory = os.open(self.apps, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+        finally:
+            os.close(directory)
 
     def install(self, candidate, reserved, *, approval=None):
         # Commit exactly the bytes previewed in the dialog, never re-read the source path.
-        package = self.verify(candidate.raw)
+        if candidate.local_trust is not None:
+            package = self.local_candidate(candidate.raw, candidate.local_trust)
+            require(approval == package.identity, "Explicit local package approval required.")
+        else:
+            package = self.verify(candidate.raw)
         key = package.manifest["id"]
         require(key not in reserved, "A bundled app already uses this ID.")
         self.apps.mkdir(parents=True, exist_ok=True, mode=0o700)
         require(not self.apps.is_symlink(), "Invalid applications directory.")
-        if package.cert:
-            import fcntl
-            directory = os.open(self.apps, os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                require(not self.path(key).exists(), "Already installed. Review this as an update.")
+        with self._changing_apps():
+            require(not self.path(key).exists(), "Already installed. Review this as an update.")
+            if package.local_trust:
+                self.trust.parent.mkdir(mode=0o700, exist_ok=True)
+                check_directory(self.trust.parent)
+            if package.cert:
                 policy = KeyPolicy(self, package)
                 if policy.inspect(package):
                     require(approval == package.identity, "Explicit signing key approval required.")
                 policy.record(package)
+            # Publish the exact-file approval before the installation. Orphan
+            # records never authorize a new install or a network download.
+            record = self.approval_path(key)
+            if regular(record):
+                record.unlink()
+            if package.local_trust is not None:
+                record.parent.mkdir(mode=0o700, exist_ok=True)
+                atomic_write(record, bytes.fromhex(package.identity) + package.local_trust, replace=False)
+                sync_directory(record.parent)
+            try:
                 self._install(key, package)
-            finally:
-                os.close(directory)
-        else:
-            self._install(key, package)
+            except Exception:
+                record.unlink(missing_ok=True)
+                raise
 
     def _install(self, key, package):
         with tempfile.NamedTemporaryFile(dir=self.apps) as stage:
@@ -245,8 +303,6 @@ class Store:
     @contextmanager
     def use(self, key, *, exclusive=False):
         # The Linux adapter holds a shared lock for the full native process lifetime.
-        import fcntl
-
         path = self.path(key)
         require(not self.apps.is_symlink() and path.is_file() and not path.is_symlink(),
                 "App is not installed.")
@@ -256,7 +312,7 @@ class Store:
             except BlockingIOError as exc:
                 raise PackageError("App is busy. Wait for its job to finish.") from exc
             require(os.path.samestat(os.fstat(source.fileno()), path.stat()), "App file changed.")
-            package = self.verify(source.read(LIMIT+1))
+            package = self._installed(key, source.read(LIMIT+1))
             require(package.manifest["id"] == key, "Installed app ID mismatch.")
             recovery = Recovery(self, package)
             policy = KeyPolicy(self, package) if package.cert else None
@@ -289,6 +345,7 @@ class Store:
 
     def rotate(self, key, identity, instance, candidate, *, approval):
         with self.use(key, exclusive=True) as installed:
+            require(not installed.local_trust, "Approval covers only this file. Remove and review a new installation.")
             require(installed.identity == identity and self.instance(key) == instance,
                     "Installation changed. Review signing keys again.")
             package = self.verify(candidate.raw)
@@ -302,6 +359,7 @@ class Store:
     def update(self, key, identity, instance, candidate, *, reset=False):
         """Commit only the reviewed release while the previous installation is idle."""
         with self.use(key, exclusive=True) as installed:
+            require(not installed.local_trust, "Approval covers only this file. Remove and review a new installation.")
             require(installed.identity == identity and self.instance(key) == instance,
                     "Installation changed. Check again.")
             package = self.verify(candidate.raw)
@@ -317,6 +375,7 @@ class Store:
     def restore(self, key, identity, instance, checksum):
         """Only a local recovery point can reverse the normal version order."""
         with self.use(key, exclusive=True) as installed:
+            require(not installed.local_trust, "Approval covers only this file. Remove and review a new installation.")
             require(installed.identity == identity and self.instance(key) == instance,
                     "Installation changed. Review recovery again.")
             recovery = Recovery(self, installed)
@@ -325,10 +384,11 @@ class Store:
             recovery.switch(point.app, point.data, clear_cache=True)
 
     def remove(self, key, identity, *, delete_data=False):
-        with self.manage(key, identity) as storage:
+        with self._changing_apps(), self.manage(key, identity) as storage:
             storage.clear("cache")
             if delete_data:
                 storage.clear("data")
             Recovery(self, storage.package).discard()
             self.grants.clear(key)
             self.path(key).unlink()
+            self.approval_path(key).unlink(missing_ok=True)

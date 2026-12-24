@@ -9,9 +9,10 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from host.packages import MAGIC, Store, contents, require, verify
+from host.key_policy import trusted
+from host.packages import LIMIT, MAGIC, Store, contents, require, verify
 from host.targets import LaunchError, native_target
-from scripts.signing import Signer
+from scripts.signing import Pair, Signer
 
 
 def exclusive(path, data):
@@ -54,10 +55,34 @@ def build(source, binaries, key):
     return verify(raw, key.public_key().public_bytes_raw(), target)
 
 
+def publish_local(path, package, public):
+    """Reuse a matching signed build. Randomized signatures can differ across builds."""
+    if path.exists():
+        require(path.is_file() and not path.is_symlink(), "Invalid package destination.")
+        with path.open("rb") as stream:
+            previous = verify(stream.read(LIMIT+1), public, native_target())
+        require(previous.files == package.files and previous.cert == package.cert,
+                f"{path} differs. Bump the app version or choose another output directory.")
+        package = previous
+    else:
+        exclusive(path, package.raw)
+    companion = path.with_name(path.name + ".pub")
+    if companion.exists():
+        require(companion.is_file() and not companion.is_symlink()
+                and companion.stat().st_size == len(public) and companion.read_bytes() == public,
+                "A different public key file already exists.")
+    else:
+        exclusive(companion, public)
+    print(f"{path.resolve()} ({len(package.raw)} bytes, {package.signing})")
+    print(f"Publisher SHA-256: {package.publisher_id}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("source", nargs="?", type=Path, help="Directory containing app.toml")
-    parser.add_argument("--publisher", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--publisher", action="store_true")
+    mode.add_argument("--dual", action="store_true", help="Sign with an existing dual SDK publisher")
     parser.add_argument("--binaries", type=Path, default=Path("build"))
     parser.add_argument("--output", type=Path, default=Path("dist"))
     args = parser.parse_args()
@@ -70,15 +95,19 @@ def main():
         return
     if not args.source:
         parser.error("Choose an app source directory.")
-    package = build(args.source, args.binaries, read_key(private))
-    app = package.manifest
-    path = args.output / f"{app['id']}-{app['version']}.strata"
-    if path.exists():
-        require(not path.is_symlink() and path.read_bytes() == package.raw,
-                f"{path} differs. Bump the app version or choose another output directory.")
+    if args.dual:
+        home = os.environ.get("STRATA_SDK_HOME")
+        require(home, "Set STRATA_SDK_HOME to an existing dual publisher home.")
+        public = trusted(Store(Path(home) / "publisher"))
+        key = Signer(Pair.load(Path(home) / "private.key"), public)
     else:
-        exclusive(path, package.raw)
-    print(f"{path.resolve()} ({len(package.raw)} bytes, publisher {package.publisher})")
+        key = read_key(private)
+        public = key.public_key().public_bytes_raw()
+    package = build(args.source, args.binaries, key)
+    app = package.manifest
+    suffix = "-dual" if args.dual else ""
+    path = args.output / f"{app['id']}-{app['version']}{suffix}.strata"
+    publish_local(path, package, public)
 
 
 if __name__ == "__main__":
