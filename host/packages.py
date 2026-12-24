@@ -19,6 +19,7 @@ from .imports import valid_schema
 from .storage import Storage
 from .targets import ADAPTERS, TARGETS, LaunchError, native_target
 
+SDK_VERSION = 1
 MAGIC = b"STRATA\x00\x01"
 LIMIT = 32 * 1024 * 1024
 NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
@@ -38,9 +39,14 @@ def require(condition, message):
 
 def contents(manifest, target):
     """Validate the manifest before using any name as a path."""
-    require(isinstance(manifest, dict) and set(manifest) - {"save", "actions"} == {
+    require(isinstance(manifest, dict) and set(manifest) - {"save", "actions", "sdk"} == {
         "id", "title", "version", "resources", "protocol", "modes"
     }, "Invalid manifest fields.")
+    if "sdk" in manifest:
+        require(type(manifest["sdk"]) is int and manifest["sdk"] == SDK_VERSION,
+                f"Unsupported Strata SDK version. Expected {SDK_VERSION}.")
+        require(type(manifest.get("actions")) is int and manifest["actions"] == 1,
+                "Strata SDK v1 requires actions = 1.")
     if "save" in manifest:
         require(valid_schema(manifest["save"]), "Invalid save schema.")
     if "actions" in manifest:

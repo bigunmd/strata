@@ -17,7 +17,8 @@ if [[ "$PWD" =~ [[:space:]] ]]; then
 fi
 
 # Stage 0 resumes from WORK without checking source changes.
-mkdir -p build/linux-x86_64
+output=${3:-build}
+mkdir -p "$output/linux-x86_64"
 WORK=$(mktemp -d "$PWD/build/stage0.XXXXXXXX")
 export WORK JOBS=${JOBS:-3} JOB_MEMORY=${JOB_MEMORY:-2}
 trap 'rm -rf -- "$WORK"' EXIT
@@ -26,7 +27,7 @@ core $PWD/platform/linux-x86_64/src/lib.rt
 app $PWD/$1/src/main.rt
 EOF
 
-log="build/$2.log"
+log="$output/$2.log"
 echo "Building $2 (stage 0, --unproved). Log: $log"
 if ! "$rattle/reference/stage0/stage0.sh" --unproved "$WORK/crates" "$WORK/program" >"$log" 2>&1; then
     tail -30 "$log" >&2
@@ -36,4 +37,4 @@ if [[ -s "$WORK/skipped" || -s "$WORK/stubs" ]]; then
     echo "Incomplete stage 0 build. See $log." >&2
     exit 1
 fi
-mv "$WORK/program" "build/linux-x86_64/$2"
+mv "$WORK/program" "$output/linux-x86_64/$2"

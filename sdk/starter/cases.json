@@ -1,0 +1,32 @@
+[
+  {
+    "mode": "square",
+    "input": "12\n",
+    "stdout": "144\n",
+    "exit": 0
+  },
+  {
+    "mode": "square",
+    "input": "0\n",
+    "stdout": "0\n",
+    "exit": 0
+  },
+  {
+    "mode": "square",
+    "input": "9999\n",
+    "stdout": "99980001\n",
+    "exit": 0
+  },
+  {
+    "mode": "square",
+    "input": "10000\n",
+    "stdout": "",
+    "exit": 2
+  },
+  {
+    "mode": "square",
+    "input": "3.5\n",
+    "stdout": "",
+    "exit": 2
+  }
+]

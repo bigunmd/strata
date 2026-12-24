@@ -1,0 +1,123 @@
+{
+  "sdk": 1,
+  "package": 1,
+  "protocol": 2,
+  "actions": 1,
+  "storage": 1,
+  "target": "linux-x86_64",
+  "builder": {
+    "language": "Rattle",
+    "entry": "src/main.rt",
+    "modes": 1,
+    "requires": "cpu",
+    "manifest": "app.toml",
+    "page": "index.html",
+    "bridge": "strata.js"
+  },
+  "limits": {
+    "input_utf8_bytes": 1024,
+    "stdout_bytes": 4194304,
+    "stderr_bytes": 1048576,
+    "data_bytes": 65536,
+    "cache_bytes": 262144,
+    "package_bytes": 33554432,
+    "package_files": 64
+  },
+  "bridge": {
+    "global": "Strata",
+    "ready": "Promise<{supported,storage,restored}>",
+    "run": "(mode, input) => Promise<Uint8Array>",
+    "get": "(slot) => Promise<string|null>",
+    "put": "(slot, text) => Promise<number>",
+    "progress": "strata-progress",
+    "errors": [
+      "INPUT",
+      "UNAVAILABLE",
+      "BUSY",
+      "DENIED",
+      "STOPPED",
+      "NATIVE",
+      "STORAGE"
+    ]
+  },
+  "commands": [
+    "contract",
+    "new",
+    "check",
+    "publisher",
+    "build",
+    "verify",
+    "test",
+    "preview"
+  ],
+  "errors": [
+    "USAGE",
+    "EXISTS",
+    "VERSION",
+    "INVALID",
+    "BUILD",
+    "TRUST",
+    "VERIFY",
+    "TEST",
+    "IO"
+  ],
+  "example": {
+    "id": "square-lab",
+    "mode": "square",
+    "input": "12\n",
+    "stdout": "144\n",
+    "exit": 0
+  },
+  "cli": {
+    "syntax": "strata --json COMMAND [ARG ...]",
+    "success": {
+      "exit": 0,
+      "fields": [
+        "ok",
+        "sdk",
+        "result"
+      ]
+    },
+    "failure": {
+      "exit": 1,
+      "fields": [
+        "ok",
+        "sdk",
+        "error.code",
+        "error.message"
+      ]
+    },
+    "usage": {
+      "contract": "contract",
+      "new": "new DIRECTORY [--id ID]",
+      "check": "check DIRECTORY",
+      "publisher": "publisher",
+      "build": "build DIRECTORY",
+      "verify": "verify PACKAGE",
+      "test": "test PACKAGE --cases FILE --allow-cpu",
+      "preview": "preview PACKAGE"
+    },
+    "read_only": [
+      "contract",
+      "check",
+      "verify"
+    ],
+    "native_execution": [
+      "test"
+    ],
+    "interactive": [
+      "preview"
+    ]
+  },
+  "cases": {
+    "format": "JSON array",
+    "min": 1,
+    "max": 64,
+    "required": {
+      "mode": "string",
+      "input": "UTF-8 string",
+      "stdout": "UTF-8 string",
+      "exit": "integer"
+    }
+  }
+}

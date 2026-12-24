@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Square Lab</title>
+<style><!-- include app.css --></style>
+<main>
+  <p class="eyebrow">STRATA SDK &nbsp; / &nbsp; 01</p>
+  <h1>Square Lab</h1>
+  <p>Calculate the same square in JavaScript or a native Rattle process.</p>
+  <label for="number">Whole number · 0 to 9,999</label>
+  <input id="number" type="text" inputmode="numeric" maxlength="4" value="12">
+  <div><button id="web">Run Web</button><button id="cpu" disabled>Run Native CPU</button></div>
+  <section><output id="result">—</output><p id="status" role="status">Ready</p></section>
+</main>
+<script><!-- include strata.js --></script>
+<script><!-- include app.js --></script>
+</html>

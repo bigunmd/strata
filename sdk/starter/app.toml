@@ -1,0 +1,12 @@
+sdk = 1
+protocol = 2
+actions = 1
+id = "square-lab"
+title = "Square Lab"
+version = "0.1.0"
+resources = ["strata.js", "app.js", "app.css"]
+
+[modes.square]
+label = "Square an integer"
+requires = "cpu"
+variants.linux-x86_64 = "square"

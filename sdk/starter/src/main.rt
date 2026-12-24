@@ -1,0 +1,31 @@
+// Read an integer from 0 to 9999, followed by one newline and EOF.
+#[unconfined]
+fn print_number(value: u32) -> bool {
+    if value >= 10 && !print_number(value / 10) {
+        return false;
+    }
+    core::put_byte(48 + (value % 10) as u8)
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut value = 0u32;
+    let mut digits = 0u32;
+    loop {
+        let ch = core::next_byte();
+        if ch == 10 {
+            if digits == 0 || core::next_byte() != -1 {
+                return 2;
+            }
+            if !print_number(value * value) || !core::put_byte(10) {
+                return 4;
+            }
+            return 0;
+        }
+        if ch < 48 || ch > 57 || digits == 4 {
+            return 2;
+        }
+        value = value * 10 + (ch - 48) as u32;
+        digits = digits + 1;
+    }
+}

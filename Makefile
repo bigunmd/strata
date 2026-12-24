@@ -3,6 +3,7 @@ BIN := build/linux-x86_64
 COMMON := $(wildcard platform/linux-x86_64/src/*.rt) scripts/build.sh scripts/setup.sh
 RUNTIME := $(BIN)/strata-runtime
 EXAMPLE := $(BIN)/pore-volume
+SDK_SAMPLE := build/sdk-sample/linux-x86_64/square
 ECHO := $(BIN)/echo
 
 # Upstream stage 0 shares generated mounts and the AnTT cache.
@@ -27,10 +28,13 @@ $(EXAMPLE): $(wildcard examples/pore-volume/src/*.rt) $(COMMON)
 $(ECHO): $(wildcard tests/echo/src/*.rt) $(COMMON)
 	bash scripts/build.sh tests/echo echo
 
+$(SDK_SAMPLE): $(wildcard sdk/starter/src/*.rt) $(COMMON)
+	bash scripts/build.sh sdk/starter square build/sdk-sample
+
 demo: all python-env
 	@printf '4 3\n' | $(PY) -m host pore-volume --allow-cpu
 
-test: all echo pressure python-env
+test: all echo pressure python-env $(SDK_SAMPLE)
 	bash examples/pore-volume/tests/run.sh $(EXAMPLE)
 	$(PY) -m unittest discover -s tests -v
 	$(PY) -m unittest discover -s examples/pressure-lab/tests -v
@@ -48,8 +52,8 @@ browser: all python-env
 test-browser: export GSETTINGS_BACKEND := memory
 test-browser: export GDK_BACKEND := x11
 test-browser: export MESA_SHADER_CACHE_DISABLE := true
-test-browser: all pressure python-env
-	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest tests.browser_smoke -v
+test-browser: all pressure python-env $(SDK_SAMPLE)
+	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest tests.browser_smoke tests.browser_sdk -v
 	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest discover -s examples/pressure-lab/tests -p 'browser_*.py' -v
 
 # App builds stay optional. The browser does not load app makefiles.
