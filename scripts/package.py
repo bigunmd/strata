@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from host.packages import MAGIC, Store, contents, require, verify
 from host.targets import LaunchError, native_target
+from scripts.signing import Signer
 
 
 def exclusive(path, data):
@@ -47,6 +48,8 @@ def build(source, binaries, key):
             require(path.is_file() and not path.is_symlink(), f"Missing build input: {name}")
             archive.writestr(zipfile.ZipInfo(name), config if name == "app.toml" else path.read_bytes())
     body = stream.getvalue()
+    if isinstance(key, Signer):
+        return verify(key.seal(body), key.trust, target)
     raw = MAGIC + key.sign(MAGIC + body) + body
     return verify(raw, key.public_key().public_bytes_raw(), target)
 

@@ -14,6 +14,9 @@ SDK = Path(__file__).resolve().parent
 ROOT = SDK.parent
 sys.path.insert(0, str(ROOT))
 from host.launcher import REGISTRY, launch
+from host.key_policy import trusted
+from host.signatures import unpack, split_trust
+from scripts.signing import Pair, Signer, issue
 from host.packages import INCLUDE, NAME, SDK_VERSION, Store, contents, require
 from host.targets import LaunchError, native_target
 from scripts.package import build, exclusive, publisher, read_key
@@ -40,7 +43,15 @@ def arguments():
     create = commands.add_parser("new", help="Create a project in a new directory")
     create.add_argument("source", type=Path)
     create.add_argument("--id", default="square-lab")
-    commands.add_parser("publisher", help="Initialize a separate local SDK publisher")
+    init = commands.add_parser("publisher", help="Initialize a separate local SDK publisher")
+    init.add_argument("--authority", type=Path, help="Create a new offline authority file and a v2 publisher")
+    rotate = commands.add_parser("rotate", help="Certify fresh release keys in a new SDK home")
+    rotate.add_argument("--authority", type=Path, required=True)
+    rotate.add_argument("--out", type=Path, required=True)
+    resign = commands.add_parser("resign", help="Sign unchanged files with the next release keys")
+    resign.add_argument("package", type=Path)
+    resign.add_argument("--from-home", type=Path, required=True)
+    resign.add_argument("--output", type=Path, required=True)
     for name in ("check", "build"):
         commands.add_parser(name).add_argument("source", type=Path)
     for name in ("verify", "test", "preview"):
@@ -106,6 +117,13 @@ def compile_package(source, app, key):
     path = source / "dist" / f"{app['id']}-{app['version']}.strata"
     require(not path.parent.is_symlink(), "Expected a local dist directory.")
     if path.exists():
+        if package.cert and path.is_file() and not path.is_symlink():
+            # ML-DSA signing is randomized. Reuse an already verified identical release.
+            from host.packages import verify, LIMIT
+            with path.open("rb") as stream:
+                previous = verify(stream.read(LIMIT+1), key.trust, native_target())
+            if previous.files == package.files and previous.cert.keys == package.cert.keys:
+                return path
         if path.is_symlink() or path.read_bytes() != package.raw:
             raise Error("EXISTS", "Different artifact already exists. Increment version in app.toml.")
     else:
@@ -147,6 +165,18 @@ def execute(args):
     home = Path(os.environ.get("STRATA_SDK_HOME") or Path.home()/".local/share/strata-sdk/v1").resolve()
     developer = Store(home / "publisher")
     private = home / "private.key"
+    if cmd == "rotate" or (cmd == "publisher" and args.authority):
+        target = args.out.resolve() if cmd == "rotate" else home
+        authority = args.authority.absolute()
+        require(not authority.is_symlink() and not authority.resolve().is_relative_to(ROOT)
+                and not target.is_relative_to(ROOT) and not authority.resolve().is_relative_to(target)
+                and not authority.resolve().is_relative_to(home),
+                "Keep the authority separate from the SDK homes and checkout.")
+        if cmd == "rotate":
+            require(not target.is_relative_to(home), "Choose a separate new SDK home.")
+        cert = issue(target, authority, trusted(developer) if cmd == "rotate" else None)
+        return {"format": 2, "generation": cert.generation, "signer": cert.fingerprint,
+                "home": str(target), "trust": str(Store(target / "publisher").trust)}
     if cmd == "publisher":
         require(not home.is_relative_to(ROOT), "Choose an SDK home outside the checkout.")
         publisher(private, developer)
@@ -159,10 +189,31 @@ def execute(args):
         if not private.is_file() or not developer.trust.is_file():
             raise Error("TRUST", "Initialize a dedicated SDK publisher with strata publisher.")
         require(not home.is_relative_to(source), "Keep publisher files outside the app.")
-        key = read_key(private)
-        require(key.public_key().public_bytes_raw() == developer.trust.read_bytes(),
-                "SDK publisher mismatch. Check STRATA_SDK_HOME.")
+        trust = trusted(developer)
+        if len(trust) == 32:
+            key = read_key(private)
+            require(key.public_key().public_bytes_raw() == trust,
+                    "SDK publisher mismatch. Check STRATA_SDK_HOME.")
+        else:
+            key = Signer(Pair.load(private), trust)
         path = compile_package(source, app, key)
+    elif cmd == "resign":
+        old = Store(args.from_home.resolve() / "publisher")
+        original = old.inspect(args.package)
+        require_v1(original.manifest)
+        trust = trusted(developer)
+        root, current = split_trust(trust)
+        require(original.cert and original.publisher_id == hashlib.sha256(root).hexdigest(),
+                "Choose the same dual publisher.")
+        current.follows(original.cert)
+        require(current.generation > original.cert.generation, "Choose a newer SDK home.")
+        body, _, _ = unpack(original.raw, trusted(old))
+        raw = Signer(Pair.load(private), trust).seal(body)
+        replacement = developer.verify(raw)
+        require(replacement.files == original.files, "Content changed during key rotation.")
+        path = args.output
+        require(path.suffix == ".strata", "Choose a .strata output file.")
+        exclusive(path, raw)
     else:
         path = args.package
     if not developer.trust.is_file():
@@ -174,12 +225,14 @@ def execute(args):
     require_v1(app.manifest)
     info = {"id": app.manifest["id"], "version": app.manifest["version"], "package": str(path.resolve()),
             "sha256": app.identity, "publisher": app.publisher_id}
-    if cmd in ("verify", "build"):
+    info.update(format=2 if app.cert else 1, generation=app.cert.generation if app.cert else 0,
+                signer=app.cert.fingerprint if app.cert else app.publisher_id)
+    if cmd in ("verify", "build", "resign"):
         return info
     # Verification never grants native access. Test and preview use a temporary library.
     with TemporaryDirectory(prefix="strata-sdk-") as tmp:
         store = Store(Path(tmp))
-        exclusive(store.trust, developer.trust.read_bytes())
+        exclusive(store.trust, trusted(developer))
         store.install(app, REGISTRY["apps"])
         if cmd == "test":
             return {**info, **test_cases(store, app, args.cases)}

@@ -51,7 +51,9 @@
     "build",
     "verify",
     "test",
-    "preview"
+    "preview",
+    "rotate",
+    "resign"
   ],
   "errors": [
     "USAGE",
@@ -94,11 +96,13 @@
       "contract": "contract",
       "new": "new DIRECTORY [--id ID]",
       "check": "check DIRECTORY",
-      "publisher": "publisher",
+      "publisher": "publisher [--authority NEW_FILE]",
       "build": "build DIRECTORY",
       "verify": "verify PACKAGE",
       "test": "test PACKAGE --cases FILE --allow-cpu",
-      "preview": "preview PACKAGE"
+      "preview": "preview PACKAGE",
+      "rotate": "rotate --authority FILE --out NEW_HOME",
+      "resign": "resign PACKAGE --from-home PREVIOUS_HOME --output NEW_PACKAGE"
     },
     "read_only": [
       "contract",
@@ -133,5 +137,34 @@
       "cancelled"
     ],
     "authorization": "native confirmation"
+  },
+  "signing": {
+    "default_format": 1,
+    "formats": {
+      "1": [
+        "Ed25519"
+      ],
+      "2": [
+        "Ed25519",
+        "ML-DSA-65"
+      ]
+    },
+    "v2": {
+      "verification": "all signatures required",
+      "max_generations": 32,
+      "rotation": "native approval for identical application files",
+      "scope": [
+        "profile",
+        "authority",
+        "app_id"
+      ]
+    },
+    "verify_fields": [
+      "format",
+      "publisher",
+      "generation",
+      "signer",
+      "sha256"
+    ]
   }
 }

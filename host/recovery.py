@@ -91,6 +91,8 @@ class Recovery:
         package = self.store.verify(body[end:])
         require(package.manifest["id"] == self.key and package.publisher_id == self.current.publisher_id,
                 "Recovery publisher or app changed.")
+        require(not self.current.cert or (package.cert and package.cert.keys == self.current.cert.keys),
+                "Recovery cannot change the approved signing keys.")
         try:
             value = body[HEADER.size:end].decode() if length >= 0 else None
         except UnicodeError as exc:

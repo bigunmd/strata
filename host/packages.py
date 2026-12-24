@@ -15,7 +15,9 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .grants import Grants
+from .key_policy import KeyPolicy, trusted
 from .locations import regular
+from .signatures import Certificate, unpack
 from .recovery import Recovery, needs_reset
 from .transport import endpoint
 from .imports import valid_schema
@@ -96,6 +98,13 @@ class Package:
     manifest: dict
     files: dict
     publisher_id: str
+    cert: Certificate | None = None
+
+    @property
+    def signing(self):
+        if self.cert:
+            return f"Ed25519 + ML-DSA-65 · key generation {self.cert.generation}"
+        return "Ed25519 · package v1"
 
     @property
     def publisher(self):
@@ -111,13 +120,19 @@ class Package:
 
 def verify(raw, public_key, target):
     require(target in ADAPTERS, f"No runtime adapter for {target}.")
-    require(raw.startswith(MAGIC) and len(MAGIC)+64 < len(raw) <= LIMIT,
-            "Not a supported Strata package.")
-    signature, body = raw[len(MAGIC):len(MAGIC)+64], raw[len(MAGIC)+64:]
-    try:
-        Ed25519PublicKey.from_public_bytes(public_key).verify(signature, MAGIC + body)
-    except (InvalidSignature, ValueError) as exc:
-        raise PackageError("Signature mismatch. The file changed or its publisher is not trusted.") from exc
+    require(len(raw) <= LIMIT, "Package exceeds file limits.")
+    cert = None
+    if len(public_key) == 32:
+        require(raw.startswith(MAGIC) and len(MAGIC)+64 < len(raw),
+                "Not a supported Strata package. Dual packages need a separate publisher trust file.")
+        signature, body = raw[len(MAGIC):len(MAGIC)+64], raw[len(MAGIC)+64:]
+        try:
+            Ed25519PublicKey.from_public_bytes(public_key).verify(signature, MAGIC + body)
+        except (InvalidSignature, ValueError) as exc:
+            raise PackageError("Signature mismatch. The file changed or its publisher is not trusted.") from exc
+        publisher_id = hashlib.sha256(public_key).hexdigest()
+    else:
+        body, publisher_id, cert = unpack(raw, public_key)
 
     try:
         with zipfile.ZipFile(io.BytesIO(body)) as archive:
@@ -145,7 +160,7 @@ def verify(raw, public_key, target):
                     and binary[18:20] == b"\x3e\x00", "Expected a Linux x86-64 executable.")
     except (KeyError, TypeError, ValueError, EOFError, zipfile.BadZipFile, NotImplementedError) as exc:
         raise PackageError("Invalid archive, manifest or UI encoding.") from exc
-    return Package(raw, manifest, files, hashlib.sha256(public_key).hexdigest())
+    return Package(raw, manifest, files, publisher_id, cert)
 
 
 def compare(installed, candidate):
@@ -155,6 +170,11 @@ def compare(installed, candidate):
             "This release belongs to another app or publisher.")
     if installed.identity == candidate.identity:
         return "current"
+    if installed.cert and candidate.cert:
+        candidate.cert.follows(installed.cert)
+        if candidate.cert.generation > installed.cert.generation:
+            require(installed.files == candidate.files, "Rotate keys on unchanged app files before upgrading.")
+            return "available"
     old, new = (tuple(map(int, m["version"].split("."))) for m in (before, after))
     require(new != old, "Different packages have the same version.")
     require(new > old, "An older release cannot replace the installed version.")
@@ -178,8 +198,10 @@ class Store:
         return info.st_dev, info.st_ino, info.st_ctime_ns
 
     def verify(self, raw):
-        require(self.trust.is_file(), "No local publisher is trusted in this profile.")
-        return verify(raw, self.trust.read_bytes(), native_target())
+        package = verify(raw, trusted(self), native_target())
+        if package.cert:
+            KeyPolicy(self, package).inspect(package)
+        return package
 
     def inspect(self, path):
         require(path.is_file() and not path.is_symlink() and path.suffix == ".strata",
@@ -187,13 +209,30 @@ class Store:
         with path.open("rb") as source:
             return self.verify(source.read(LIMIT+1))
 
-    def install(self, candidate, reserved):
+    def install(self, candidate, reserved, *, approval=None):
         # Commit exactly the bytes previewed in the dialog, never re-read the source path.
         package = self.verify(candidate.raw)
         key = package.manifest["id"]
         require(key not in reserved, "A bundled app already uses this ID.")
         self.apps.mkdir(parents=True, exist_ok=True, mode=0o700)
         require(not self.apps.is_symlink(), "Invalid applications directory.")
+        if package.cert:
+            import fcntl
+            directory = os.open(self.apps, os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                require(not self.path(key).exists(), "Already installed. Review this as an update.")
+                policy = KeyPolicy(self, package)
+                if policy.inspect(package):
+                    require(approval == package.identity, "Explicit signing key approval required.")
+                policy.record(package)
+                self._install(key, package)
+            finally:
+                os.close(directory)
+        else:
+            self._install(key, package)
+
+    def _install(self, key, package):
         with tempfile.NamedTemporaryFile(dir=self.apps) as stage:
             stage.write(package.raw)
             stage.flush()
@@ -220,7 +259,8 @@ class Store:
             package = self.verify(source.read(LIMIT+1))
             require(package.manifest["id"] == key, "Installed app ID mismatch.")
             recovery = Recovery(self, package)
-            if regular(recovery.pending):
+            policy = KeyPolicy(self, package) if package.cert else None
+            if regular(recovery.pending) or (policy and regular(policy.pending)):
                 if not exclusive:
                     try:
                         fcntl.flock(source, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -229,6 +269,8 @@ class Store:
                     require(os.path.samestat(os.fstat(source.fileno()), path.stat()), "App changed during recovery.")
                 if regular(recovery.pending):
                     recovery.reconcile()
+            if policy:
+                policy.reconcile(package)
             yield package
 
     def get(self, key):
@@ -245,6 +287,18 @@ class Store:
         with self.manage(key, identity) as storage:
             storage.clear("cache")
 
+    def rotate(self, key, identity, instance, candidate, *, approval):
+        with self.use(key, exclusive=True) as installed:
+            require(installed.identity == identity and self.instance(key) == instance,
+                    "Installation changed. Review signing keys again.")
+            package = self.verify(candidate.raw)
+            require(installed.cert and package.cert and compare(installed, package) == "available",
+                    "Expected a dual-signed key transition.")
+            KeyPolicy(self, installed).rotate(installed, package, approval)
+        # Reopen the new inode under its own lock. A process interruption is also
+        # reconciled by use() before any subsequent launch or storage operation.
+        return self.get(key)
+
     def update(self, key, identity, instance, candidate, *, reset=False):
         """Commit only the reviewed release while the previous installation is idle."""
         with self.use(key, exclusive=True) as installed:
@@ -252,6 +306,8 @@ class Store:
                     "Installation changed. Check again.")
             package = self.verify(candidate.raw)
             require(compare(installed, package) == "available", "Already up to date.")
+            require(not installed.cert or (package.cert and installed.cert.keys == package.cert.keys),
+                    "A signing key change requires a separate review.")
             recovery = Recovery(self, installed)
             value = recovery.storage.read("data")
             require(needs_reset(package, value) == reset,
