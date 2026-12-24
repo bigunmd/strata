@@ -28,7 +28,7 @@ To check the active interpreter and bindings after setup:
 
 A signed protocol 2 manifest can opt into `actions = 1` and add a display `label` to each mode. The page sends `authorize` with an ordered list of unique native mode IDs and one input string. The host resolves the required capabilities from that manifest. [Access](../host/access.py) binds a fresh ticket to the selected modes, their order, the exact input and one live tab. Each `run` consumes one matching launch. The last launch or `finish` retires the ticket. The host still checks the installation instance and the launcher rechecks package identity. Every native run passes through Rattle.
 
-A tab grant lets the host approve later matching actions without a new prompt. Revocation also removes pending launches for that capability. [The library](packages.md#native-permissions) hides the live tab while managing access. Earlier protocol 2 packages use explicit tab access. Bundled protocol 1 prompts directly on submit.
+Each [tab](../browser/tab.py) owns its WebKit message handler and action ticket. [Remembered grants](../host/grants.py) live in a separate profile directory, keyed by app ID and bound to the full publisher fingerprint, package digest and Linux file instance (device, inode, change time). An instance change prompts again even for identical bytes. The host rechecks grants on action and launch requests. The native [library](packages.md#native-permissions) can revoke a capability across tabs, including pending launches. Earlier protocol 2 packages use explicit tab or installation access. Bundled protocol 1 prompts directly on submit.
 
 ### Selection frame 3
 
@@ -66,9 +66,9 @@ The host submits `[4, slot, length_lo, length_mid, length_hi]` followed by EOF. 
 
 ## Lifetime and isolation
 
-The window keeps one active native task and the latest job per app in memory. **Tasks** shows the newest one from either the app or the library. Its timer includes admission and cleanup. Progress comes from valid numeric `fraction` events in [0, 1]. Until one arrives the bar pulses. A reported 100% does not complete the job. Strata waits for the process exit and result.
+The window keeps one active native task and the latest job per app in memory. The separate **Task Manager** window shows the newest job. Closing it only hides the manager. Its timer includes admission and cleanup. Progress comes from valid numeric `fraction` events in [0, 1]. Until one arrives the bar pulses. A reported 100% does not complete the job. Strata waits for the process exit and result.
 
-Closing a tab destroys its WebKit view and resets future grants. Reopening retrieves the same task ID, inputs, progress and result. The tab owns the Web Worker and the rest of the comparison queue. Closing the window stops the active native task and waits for cleanup. There is no durable job store.
+Switching tabs keeps each WebKit view alive. The host routes events by the owning tab ID. Closing a tab destroys its view and temporary grants. **Return to app** can attach a replacement tab to the same job, inputs, progress and result without changing a sibling tab. The host never restores an earlier installation’s job into a replacement package. The tab owns the Web Worker and the rest of the comparison queue. Closing the window stops the active native task and waits for cleanup. There is no durable job store.
 
 **Stop** targets a job ID in this window. The [Linux adapter](../host/linux_process.py) starts each admission or app process in a separate session. The worker checks for cancellation before spawn and while draining both output streams. It signals only its own process group with SIGKILL before reaping the leader. This is a forced stop. A task that has already completed in the worker keeps its outcome even if GTK has not displayed it yet. The [job controller](../host/jobs.py) reports cancellation after releasing the package lock and temporary executable, discards partial output and ignores late events. Cancelling also retires unused launches in the action.
 

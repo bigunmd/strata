@@ -26,8 +26,11 @@ The [Python host](host/launcher.py) verifies the package and starts the approved
 - [x] [Import a selected JSON save](examples/pressure-lab/tests/browser_consent.py) after schema checks and confirmation. Keep current settings on cancellation and write failures.
 - [x] Show grants on the app card and [revoke remaining launches](examples/pressure-lab/tests/test_import_access.py) without losing the tab.
 - [x] Explain native modes at install time. [Ask once per action or tab](examples/pressure-lab/tests/browser_consent.py), support independent CPU and GPU choices in a single comparison prompt, keep Web available and reset grants on replacement.
+- [x] [Remember CPU and GPU separately](examples/pressure-lab/tests/test_grants.py) for a verified installation, revoke across tabs and reset on reinstall.
 
-## Jobs and isolation
+## Tabs, jobs and isolation
+
+- [x] [Keep independent app tabs](examples/pressure-lab/tests/browser_tabs.py), open the library and standalone Task Manager from the menu and reconnect a closed owner without overwriting a sibling tab.
 
 - [x] [Monitor and stop native tasks](examples/pressure-lab/tests/browser_tasks.py). Reopen the same job, stop the process group, release the package and run again. [Test startup and completion races](examples/pressure-lab/tests/test_jobs.py).
 - [ ] Before running untrusted third-party code, enforce Linux filesystem and network isolation plus CPU, memory, disk and time limits. Test direct OS access outside the storage API. Refuse launch when enforcement is unavailable.

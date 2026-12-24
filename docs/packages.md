@@ -2,19 +2,28 @@
 
 ## Install a trusted local app
 
-Open **App library → Install package…**, choose a local `.strata` file, and select **Review package**. Confirm the app name, version, local publisher fingerprint, target and possible native permissions. **Install** saves a copy. **Open** loads its web UI without native grants. Only Strata’s native dialog can grant CPU or GPU execution.
+Open **☰ → App library → Install package…**, choose a local `.strata` file, and select **Review package**. Confirm the app name, version, local publisher fingerprint, target and possible native permissions. **Install** saves a copy. **Open** loads its web UI. Installation grants no native access. Only Strata’s native dialog can grant CPU or GPU execution.
 
 **App library → Remove** asks for confirmation. Wait for any native job to finish first. Review the sizes before removing the installed copy, cache and last job result. Saved data stays by default. **Also delete saved data** requires a second confirmation. The original file and publisher trust record stay intact. Reinstall the same app ID from the same publisher to regain access to saved data with fresh permissions. There is no in-place update.
 
+## Tabs and tasks
+
+Choose **+** or **Ctrl+T**, then **Open** or **New tab**. Copies of one app get independent pages, unsaved settings, results and temporary permissions. They share the installed package, saved data and cache. Switch with **Ctrl+Tab** or **Ctrl+Shift+Tab**. Click **×** on any tab or press **Ctrl+W** for the selected one. Closing the last tab shows the library.
+
+Open **☰ → Task Manager** from any tab. Each browser window runs one native task at a time. **Return to app** selects its exact tab or creates a replacement if you closed it. **New tab** always starts a fresh page. Closing Task Manager leaves the process running. **Stop** [ends the native task](runtime.md#lifetime-and-isolation) and retires pending launches in that comparison. Web Workers belong to the page.
+
 ## Native permissions
 
-Choose a native calculation to review the app and its modes in a Strata dialog. For comparisons select CPU and GPU separately. **Web only** skips the native part of this comparison. **Allow once** covers the listed launches for this action and input. **Allow until tab closes** remembers selected capabilities for this tab. A GPU grant allows native host code as well as GPU work. There is no OS sandbox.
+Choose a calculation to review missing CPU or GPU access. A GPU grant also allows native host code. Native programs can access your files with your user permissions. There is no OS sandbox.
 
-Open **App library** to review and revoke grants on the app card. **Return to tab** keeps the live page and its edits. Revocation blocks future launches, including remaining modes in a comparison. A process already running can finish. Closing, reloading, switching apps or replacing the package resets access.
+- **Web only** skips all native modes for this comparison. **Use existing only** skips modes that need a new grant.
+- **Allow once** covers the approved launches for this action and input.
+- **Allow until tab closes** lasts for this tab, including while switching tabs. Reloading or closing it clears temporary grants.
+- **Remember for this app** explicitly stores selected capabilities for every tab and future sessions in this profile. Strata checks the publisher, app ID, exact signed bytes and installation instance. Replacement or reinstallation resets access. Permissions stay outside exports and moved app data. The unsigned bundled example supports only temporary access.
 
-Older signed apps such as Pressure Lab 1.0 and 1.1 require tab grants before enabling native buttons. Use **Native access…** in their tab. Earlier packages may still refer to the old switches. Only apps using the new action contract can scope a single grant to a multi-mode comparison.
+Use **☰ → App library → Revoke CPU** or **Revoke GPU** to remove that capability for future launches in all tabs, including pending comparison modes. A running process can finish. **Return to tab** preserves edits.
 
-Use **Tasks** to [return to or stop a native calculation](runtime.md#lifetime-and-isolation). Stopping a comparison retires its one-time approval. For earlier packages without action tickets it also clears the tab grants to block queued launches. Their UI may label the stopped mode as failed.
+Older signed apps such as Pressure Lab 1.0 and 1.1 use **Native access…** to enable controls and lack one-action tickets. Stopping their comparison clears temporary grants and suspends remembered access in that tab until you choose **Native access…** again or reopen it. Their UI may label the stopped mode as failed.
 
 ## App storage
 
@@ -29,7 +38,7 @@ Use **Tasks** to [return to or stop a native calculation](runtime.md#lifetime-an
 - **Open data folder** opens the selectable path in Windows Explorer on WSL or the Linux file manager. The default is `storage/<publisher fingerprint>/<app id>` inside the profile.
 - **Change location…** selects a local parent folder, for example a mounted drive. Review the full source and destination, then confirm. Only this app's save and cache move into a dedicated `Strata-<app id>-<scope>` child. **Use default** moves them back. Package files, keys, permissions and other apps stay put. Reinstalling with the same publisher keeps the location. Wait for active jobs before using these controls.
 - **Export save…** copies just the current UTF-8 data record to a new file outside managed storage. JSON records get a suggested `.json` name. Existing files are never overwritten.
-- **Import save…** opens a native file chooser for apps with a signed `[save]` schema. Strata checks the data quota, UTF-8 JSON, exact fields, unique keys and integer values before review. Each field declares a list of choices or an inclusive range with a step. See [Pressure Lab](../examples/pressure-lab/app.toml). Confirmation commits the reviewed values atomically to the current data folder, closes this app’s tab and clears its last result. Reopen to load the save. Cancellation or failure preserves both the old record and the live page. No paths or permissions come from the imported file.
+- **Import save…** opens a native file chooser for apps with a signed `[save]` schema. Strata checks the data quota, UTF-8 JSON, exact fields, unique keys and integer values before review. Each field declares a list of choices or an inclusive range with a step. See [Pressure Lab](../examples/pressure-lab/app.toml). Confirmation commits the reviewed values atomically to the current data folder, closes all tabs of this app and clears its last result. Reopen to load the save. Cancellation or failure preserves both the old record and the live page. No paths or permissions come from the imported file.
 
 Use a trusted local filesystem supporting hard links and atomic rename. The host holds the package lock, copies and verifies the records, switches a profile-local location record, then removes only matching old copies. A process interruption can leave extra copies. Check the active path before cleaning up. A conflicting folder blocks a move. Keep the hidden `.strata-owner` marker and mount path intact. If a drive is unavailable, reconnect it at the same path and choose **Refresh**. Strata will not silently start a new save elsewhere. This protects app API access within a trusted profile. It provides no OS sandbox or protection from local software changing files.
 
