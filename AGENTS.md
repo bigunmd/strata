@@ -1,9 +1,9 @@
 # Strata
 
-- Работай в Linux внутри WSL 2, в `~/github/strata`. Не создавай копию проекта на Windows.
-- Основная ветка — `main`. Используй Conventional Branch для тематических веток, например `feat/runtime-bootstrap`, `fix/request-limit` или `chore/toolchain`.
-- Используй Conventional Commits. Формат заголовка — `тип(область): краткое действие`. Область необязательна. Примеры — `feat(runtime): add grid calculation` и `test: cover invalid input`.
-- Не указывай соавторов в коммитах, в том числе через `Co-authored-by`. Не публикуй ветки или коммиты без явного поручения.
-- Пиши код движка на Rattle. Сверяй синтаксис с закреплённой версией Anthropic Rattle. Не добавляй в Git инструментарий, кеши и результаты сборки.
-- Проверяй изменения через `make test`. Если сборку или тесты провести не удалось, указывай, что именно осталось непроверенным.
-- Веди README на русском. Различай работающие возможности, планы и ограничения. В прототипе запускай только доверенный локальный код.
+- Work only in Linux under WSL 2 in `~/github/strata`. Do not create a Windows checkout.
+- Use English throughout the repository, including source, comments, UI, tests, documentation, instructions and commit messages. Keep the README short.
+- Use Conventional Branch names such as `feat/runtime-bootstrap`, `fix/input-limit` and `chore/toolchain`. The primary branch is `main`.
+- Use Conventional Commits, for example `feat(runtime): check launch permissions`. Do not credit co-authors or add co-author trailers. Keep Git local unless explicitly asked to publish.
+- Write the runtime and native apps in Rattle. Keep app-specific logic, UI and limits outside the generic runtime and browser. Keep platform dependencies in adapters.
+- Only run trusted local apps. Do not expose a command runner to web content. Never describe a launch check as a sandbox.
+- Run `make test` for changes and `make test-browser` for the GUI. Report any unverified steps. Keep build products and tools out of Git.
