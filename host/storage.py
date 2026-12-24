@@ -1,12 +1,10 @@
 """Two private UTF-8 records per verified publisher and application in a profile."""
-import os
-import stat
 import subprocess
-import tempfile
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
+from .locations import Location, atomic_write, regular
 from .targets import ADAPTERS, LaunchError, native_target
 
 SLOTS = {"data": 1, "cache": 2}
@@ -52,27 +50,30 @@ class Usage:
 
 class Storage:
     def __init__(self, profile, package):
-        self.profile = profile
+        self.location = Location(profile, package)
         self.package = package
 
     def _file(self, slot, create=False):
         if not isinstance(slot, str) or slot not in SLOTS:
             raise LaunchError("Unknown storage area.")
-        folder = self.profile
-        for part in ("storage", self.package.publisher_id, self.package.manifest["id"]):
-            folder = folder / part
-            if create:
-                folder.mkdir(mode=0o700, exist_ok=True)
-            if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
-                raise LaunchError("Invalid application storage directory.")
-        path = folder / slot
-        try:
-            info = path.lstat()
-        except FileNotFoundError:
-            return path, 0
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise LaunchError("Invalid application record.")
-        return path, info.st_size
+        path = self.location.folder(create) / slot
+        info = regular(path)
+        return path, info.st_size if info else 0
+
+    def move(self, parent):
+        records = {}
+        for slot in SLOTS:
+            value = self.read(slot)
+            if value is not None:
+                records[slot] = value.encode("utf-8")
+        return self.location.move(parent, records)
+
+    def export(self, target):
+        value = self.read("data")
+        if value is None:
+            raise LaunchError("No saved data yet.")
+        self.location.outside(target.parent)
+        atomic_write(target, value.encode("utf-8"), replace=False)
 
     def usage(self):
         return Usage(len(self.package.raw), self._file("data")[1], self._file("cache")[1])
@@ -87,7 +88,10 @@ class Storage:
             return None
         if len(raw) > limit:
             raise LaunchError("Stored record exceeds its quota.")
-        return raw.decode("utf-8")
+        try:
+            return raw.decode("utf-8")
+        except UnicodeError as exc:
+            raise LaunchError("Invalid UTF-8 record. No data was changed.") from exc
 
     def write(self, slot, value):
         if not isinstance(value, str):
@@ -95,16 +99,7 @@ class Storage:
         raw = value.encode("utf-8")
         check_size(slot, len(raw))
         path, _ = self._file(slot, create=True)
-        # The previous record remains intact until the final same-directory rename.
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
-            try:
-                temp.write(raw)
-                temp.flush()
-                os.fsync(temp.fileno())
-                temp.close()
-                os.replace(temp.name, path)
-            finally:
-                Path(temp.name).unlink(missing_ok=True)
+        atomic_write(path, raw, replace=True)
         return len(raw)
 
     def clear(self, slot):

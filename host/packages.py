@@ -165,7 +165,7 @@ class Store:
                 raise PackageError("Already installed. Remove this app before reinstalling.") from exc
 
     @contextmanager
-    def use(self, key, *, removing=False):
+    def use(self, key, *, exclusive=False):
         # The Linux adapter holds a shared lock for the full native process lifetime.
         import fcntl
 
@@ -174,7 +174,7 @@ class Store:
                 "App is not installed.")
         with path.open("rb") as source:
             try:
-                fcntl.flock(source, (fcntl.LOCK_EX if removing else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+                fcntl.flock(source, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
             except BlockingIOError as exc:
                 raise PackageError("App is busy. Wait for its job to finish.") from exc
             require(os.path.samestat(os.fstat(source.fileno()), path.stat()), "App file changed.")
@@ -186,15 +186,18 @@ class Store:
         with self.use(key) as package:
             return package
 
-    def clear_cache(self, key, identity):
-        with self.use(key, removing=True) as app:
+    @contextmanager
+    def manage(self, key, identity):
+        with self.use(key, exclusive=True) as app:
             require(app.identity == identity, "App changed. Refresh the library.")
-            Storage(self.root, app).clear("cache")
+            yield Storage(self.root, app)
+
+    def clear_cache(self, key, identity):
+        with self.manage(key, identity) as storage:
+            storage.clear("cache")
 
     def remove(self, key, identity, *, delete_data=False):
-        with self.use(key, removing=True) as package:
-            require(package.identity == identity, "App changed. Refresh the library.")
-            storage = Storage(self.root, package)
+        with self.manage(key, identity) as storage:
             storage.clear("cache")
             if delete_data:
                 storage.clear("data")
