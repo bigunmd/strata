@@ -39,6 +39,10 @@ test: all echo pressure python-env
 browser: all python-env
 	$(PY) -m browser
 
+# Force Xvfb even if a desktop Wayland display is available.
+# Mesa workers may otherwise write to a disposable profile during teardown.
+test-browser: export GDK_BACKEND := x11
+test-browser: export MESA_SHADER_CACHE_DISABLE := true
 test-browser: all pressure python-env
 	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest tests.browser_smoke -v
 	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest discover -s examples/pressure-lab/tests -p 'browser_*.py' -v
