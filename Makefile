@@ -7,7 +7,7 @@ ECHO := $(BIN)/echo
 # Upstream stage 0 shares generated mounts and the AnTT cache.
 .NOTPARALLEL:
 .PHONY: all setup runtime pore-volume echo demo test
-all: runtime pore-volume
+all: runtime pore-volume pressure
 setup:
 	bash scripts/setup.sh
 
@@ -34,3 +34,5 @@ browser: all
 
 test-browser: all
 	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a /usr/bin/python3 -m unittest tests.browser_smoke -v
+
+include examples/pressure-lab/native.mk
