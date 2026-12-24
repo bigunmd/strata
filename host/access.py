@@ -10,7 +10,18 @@ class Access:
         self.labels = {mode: manifest.get("modes", {}).get(mode, {}).get("label", mode)
                        for mode in self.modes}
         self.tab = set()
+        self.saved = set()
+        self.suspended = False
         self.finish()
+
+    @property
+    def granted(self):
+        return self.tab | (set() if self.suspended else self.saved)
+
+    def sync(self, saved):
+        for capability in self.saved - saved:
+            self.revoke(capability)
+        self.saved = saved.copy()
 
     def finish(self):
         self.ticket = None
@@ -39,13 +50,14 @@ class Access:
 
     def revoke(self, capability):
         self.tab.discard(capability)
+        self.saved.discard(capability)
         self.remaining = [m for m in self.remaining if self.modes[m] != capability]
         if not self.remaining:
             self.finish()
 
     def consume(self, mode, payload, ticket):
         if not self.actions:
-            if self.modes.get(mode) not in self.tab:
+            if self.modes.get(mode) not in self.granted:
                 raise ValueError("Access denied. Choose Native access for this tab.")
         else:
             if (not self.ticket or ticket != self.ticket or self.input != payload

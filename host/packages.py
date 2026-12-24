@@ -14,6 +14,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from .grants import Grants
 from .imports import valid_schema
 from .storage import Storage
 from .targets import ADAPTERS, TARGETS, LaunchError, native_target
@@ -141,6 +142,7 @@ class Store:
         root = Path(profile or os.environ.get("STRATA_PROFILE") or Path.home()/".local/share/strata")
         self.root = root
         self.apps = root / "apps"
+        self.grants = Grants(self)
         self.trust = root / "trust" / "local.pub"
 
     def path(self, app_id):
@@ -214,4 +216,5 @@ class Store:
             storage.clear("cache")
             if delete_data:
                 storage.clear("data")
+            self.grants.clear(key)
             self.path(key).unlink()

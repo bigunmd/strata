@@ -107,7 +107,7 @@ class Storage:
         path.unlink(missing_ok=True)
 
 
-def handle(store, key, identity, message):
+def handle(store, key, identity, message, instance=None):
     """The native tab supplies identity and scope. The page can only name a slot."""
     op, slot = message.get("op"), message.get("slot")
     fields = {"type", "id", "op", "slot"}
@@ -116,7 +116,7 @@ def handle(store, key, identity, message):
     if op not in ("get", "put") or set(message) != fields:
         raise LaunchError("Invalid storage request.")
     with store.use(key) as app:
-        if app.identity != identity:
+        if app.identity != identity or (instance and store.instance(key) != instance):
             raise LaunchError("App changed. Reopen it before accessing storage.")
         storage = Storage(store.root, app)
         if op == "get":

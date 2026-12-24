@@ -29,7 +29,7 @@ def _stream(binary, payload, progress, control=None):
 
 
 def launch(app_id, payload, allow_cpu=False, *, allow_gpu=False, mode=None, progress=None,
-           identity=None, store=None, control=None):
+           identity=None, store=None, control=None, instance=None):
     try:
         if control:
             control.check()
@@ -38,7 +38,8 @@ def launch(app_id, payload, allow_cpu=False, *, allow_gpu=False, mode=None, prog
             return _launch(manifest, None, payload, allow_cpu, allow_gpu, mode, progress, control=control)
         store = store or Store()
         with store.use(app_id) as installed:
-            if identity is not None and installed.identity != identity:
+            if ((identity is not None and installed.identity != identity)
+                    or (instance and store.instance(app_id) != instance)):
                 raise LaunchError("Installed app changed. Reopen it before granting access.")
             return _launch(installed.manifest, installed, payload, allow_cpu, allow_gpu, mode, progress,
                            store.apps, control)
