@@ -49,6 +49,7 @@ nav:
       - Your first app: sdk/quickstart.md
       - Square Lab demo: apps/square-lab/index.md
       - Agent workflow: sdk/agents.md
+      - Dual signatures: sdk/signing.md
       - API and CLI: sdk/reference.md
   - Strata platform:
       - Setup and runtime: runtime.md

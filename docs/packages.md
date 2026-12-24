@@ -80,16 +80,16 @@ The demo reads the regular profile's trusted public key and checks the local rel
 
 ## Profile and keys
 
-- `STRATA_PROFILE` defaults to `~/.local/share/strata`. It holds `apps/<id>.strata` and a single trusted public key in `trust/local.pub`. A new profile starts without trust. Tests create separate profiles and disposable developer keys.
+- `STRATA_PROFILE` defaults to `~/.local/share/strata`. It holds `apps/<id>.strata` and one independently trusted publisher record in `trust/local.pub`. A new profile starts without trust. Tests create separate profiles and disposable developer keys.
 - `STRATA_SIGNING_KEY` defaults to `~/.local/share/strata-developer/publisher.key`. The signing tool creates this unencrypted Ed25519 private key with owner-only permissions. Keep it private and outside Git. Neither key is bundled in the package.
 - `make publisher` is an explicit developer trust step. It refuses to overwrite an unrelated key. A recipient needs the matching public key through a separate trusted channel. Generating a new key will not validate an existing package.
 
 ## File and execution contract
 
-The file contains an eight-byte marker (`STRATA`, zero, version 1), a 64-byte Ed25519 signature, and an uncompressed ZIP. The signature covers the marker followed by the exact ZIP bytes. The host uses the Python cryptography library to verify it before reading archive entries. A SHA-256 digest binds a tab to the reviewed package. Installed files are checked again on open and launch.
+The original v1 file contains an eight-byte marker (`STRATA`, zero, version 1), a 64-byte Ed25519 signature, and an uncompressed ZIP. The signature covers the marker followed by the exact ZIP bytes. The host uses the Python cryptography library to verify it before reading archive entries. A SHA-256 digest binds a tab to the reviewed package. Installed files are checked again on open and launch.
 
 The archive contains `app.toml`, `index.html`, listed local JS/CSS resources, and `bin/<platform>/<executable>` for the declared modes. See the [example manifest](../examples/pressure-lab/app.toml). The current loader accepts app protocol 2, three-part versions, up to 64 regular files and 32 MiB. It rejects duplicate or unexpected entries, missing resources, unknown permissions and missing target variants. Linux binaries must have a matching x86-64 ELF header. Device availability and dynamic dependencies are checked by actual execution.
 
 Installation links a fully written temporary file into the app directory without replacing existing files. The browser reads UI bytes directly from the archive. After Rattle approval it writes only the selected executable to a private temporary directory under a fixed name and removes it after the job. A shared lock on the installed copy prevents removal during native execution.
 
-Only applications from a locally trusted publisher are supported. Signatures authenticate the publisher and file contents. They cannot establish that code is safe. Linux limits the native child separately from the browser and its storage API. The [developer SDK](sdk/quickstart.md) builds single-mode CPU apps with a separate development publisher. See [HTTPS installation and updates](releases.md) for trusted distribution. Key rotation remains out of scope.
+Only applications from a locally trusted publisher are supported. Signatures authenticate the publisher and file contents. They cannot establish that code is safe. Linux limits the native child separately from the browser and its storage API. The [developer SDK](sdk/quickstart.md) builds single-mode CPU apps with a separate development publisher. See [HTTPS installation and updates](releases.md) for trusted distribution. The opt-in [package v2 policy](sdk/signing.md) requires both Ed25519 and ML-DSA-65 and supports release key rotation.

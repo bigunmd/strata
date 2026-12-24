@@ -18,7 +18,7 @@ updates = "https://downloads.example.org/apps/square/latest.strata"
 
 Select **Check for updates** in the installed app card. The host asks before making a request. There is no background polling. The [SDK](sdk/reference.md#updates) can request the same interaction from the active tab. An older app without a channel can be updated by providing a direct link to its newer release in the library.
 
-The complete package downloads for each check. Strata verifies the signature, inventory, platform and identity before comparing the three numeric version components. An identical file is current. A lower version or different bytes at the same version are refused. A higher version requires a separate confirmation. The dialog lists the future channel so the user can review a publisher's change of source.
+The complete package downloads for each check. Strata verifies the signature, inventory, platform and identity before comparing the three numeric version components. An identical file is current. A lower version or different bytes at the same version are refused for ordinary updates. A [signing key transition](sdk/signing.md#device-policy) is a separate action on unchanged app files. A higher version requires a separate confirmation. The dialog lists the future channel so the user can review a publisher's change of source.
 
 - Finish running jobs and saves first. Save unsaved edits in all copies of this app. The current window closes its affected tabs after a successful replacement.
 - The [store](../host/packages.py) rechecks the reviewed bytes and original installation under an exclusive lock. It stages and syncs the new file before atomic replacement. Cancellation, validation failure or failed staging leaves the old installation in place.
@@ -47,7 +47,7 @@ The pinned Python host uses [OpenSSL 3.5 hybrid groups](https://docs.openssl.org
 STRATA_REQUIRE_HYBRID=1 make release-demo
 ```
 
-This applies to Strata's package downloader. A conventional browser opening a landing page uses its own TLS stack. Loopback handoff remains local HTTP. Certificate authentication can still use RSA. Package authentication uses Ed25519. These signatures are classical. There is no end-to-end post-quantum authentication guarantee.
+This applies to Strata's package downloader. A conventional browser opening a landing page uses its own TLS stack. Loopback handoff remains local HTTP. Certificate authentication can still use RSA. Package v1 and the public demo use Ed25519. [Package v2](sdk/signing.md) requires both Ed25519 and ML-DSA-65. There is no end-to-end post-quantum authentication guarantee.
 
 ## Demo boundary
 

@@ -7,6 +7,7 @@ Build a local app with a web interface and a native [Rattle](https://github.com/
 | [Build your first app](sdk/quickstart.md) | Square Lab in a disposable Strata window. Compare Web and CPU, then change the app. |
 | [Install and update Square Lab](apps/square-lab/index.md) | Try two signed releases in an isolated demo library. |
 | [Work with an LLM agent](sdk/agents.md) | Structured commands, permission boundaries and a repeatable acceptance test. |
+| [Dual signatures](sdk/signing.md) | Create an independent authority, rotate release keys and review a transition. |
 | [SDK v1 reference](sdk/reference.md) | Manifest, JavaScript bridge, process I/O, error codes and limits. |
 | [Machine-readable contract](../sdk/v1/contract.json) | Version numbers, supported commands, byte limits and an input/output example. |
 

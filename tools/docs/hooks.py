@@ -11,7 +11,7 @@ from mkdocs.structure.files import File
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 CONTRACT = "sdk/v1/contract.json"
-GUIDES = ("sdk/agents.md", "sdk/quickstart.md", "sdk/reference.md")
+GUIDES = ("sdk/agents.md", "sdk/quickstart.md", "sdk/reference.md", "sdk/signing.md")
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 
 

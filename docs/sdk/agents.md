@@ -73,6 +73,10 @@ A failed SDK operation exits 1. Branch on `error.code`, never on translated text
 
 Use the [recovery table](reference.md#diagnostics). Preserve failed artifacts and previous releases. Do not bypass signature checks, sandbox requirements or a denied prompt. On completion report changed files, versions, verified digest, tests passed and any checks that could not run.
 
+## Dual signatures
+
+Read the [signing guide](signing.md) for v2. Inspect `result.format`, `publisher`, `generation` and `signer`. Never read private key material into a prompt, pass it as an argument or print it. Only run authority operations with explicit authorization. Preserve the last public trust record and the original signed file. Test a key transition separately from an app upgrade. A publisher ID remains stable while the signing fingerprint changes. Verify that a cancelled transition keeps access intact and that a completed one invalidates old packages and grants.
+
 ## Release acceptance
 
 For a project using [updates](reference.md#updates), verify the signed HTTPS channel and release version. Check that cancellation leaves old bytes and data intact. Try the upgrade in a disposable library and confirm that user data survives, grants reset and an older package is rejected. For a schema change, keep fixtures for both formats. Check that a mismatch warns before replacement, then save different values in both versions and confirm the [round trip](../releases.md#restore-a-version). Keep network contact and publication explicit. The host owns all download and replacement dialogs.

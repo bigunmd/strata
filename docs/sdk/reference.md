@@ -132,7 +132,10 @@ Use `sdk/strata [--json] COMMAND` after [setup](quickstart.md). The SDK home def
 | `contract` | Print the SDK v1 contract. |
 | `new DIR [--id ID]` | Copy the starter to a new project. Only the ID changes. |
 | `check DIR` | Validate manifest, target, entry point, resources and bridge. Compilation and execution are separate. |
-| `publisher` | Initialize or reuse a dedicated development key and trust record. |
+| `publisher` | Initialize or reuse the original v1 development publisher. |
+| `publisher --authority NEW_FILE` | Create a fresh [dual-signature SDK home](signing.md) and separate offline authority. |
+| `rotate --authority FILE --out NEW_HOME` | Certify the next pair of signing keys in a new SDK home. |
+| `resign PACKAGE --from-home PREVIOUS_HOME --output FILE` | Verify an earlier release and sign the same files using the selected newer SDK home. |
 | `build DIR` | Compile Rattle, sign, verify and write `DIR/dist/ID-VERSION.strata`. Serialize stage 0 builds within one checkout. |
 | `verify PACKAGE` | Authenticate the package against the SDK publisher and check its contents and compatibility. |
 | `test PACKAGE --cases FILE --allow-cpu` | Verify, install temporarily and run the reviewed cases through the runtime and Linux sandbox. |
