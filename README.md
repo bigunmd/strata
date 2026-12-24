@@ -51,6 +51,8 @@ make test
 make test-browser
 ```
 
+Try `make browser-native` for the [Python-free preview](docs/desktop.md) with Pore Volume and the [UI kit](ui/v1/README.md).
+
 Build Pressure Lab with `make publisher` once and `make package`. For a different profile or dual signatures, see [local file approval](docs/packages.md#approve-one-local-file). Run `make serve` for two [demo libraries](docs/packages.md#try-local-links) on localhost. Try [Open](http://localhost:8787/pressure-lab) or [Install](http://localhost:8788/pressure-lab). Stop with `make stop-server`.
 
 For the regular library, choose **Install package…** in `make browser` and select `dist/pressure-lab-1.3.0.strata`. Choose **Compare available modes** to review [native access](docs/packages.md#native-permissions). Use **+** for another tab and **☰** for App library and Task Manager. [Pore Volume](examples/pore-volume/README.md) remains bundled.

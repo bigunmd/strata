@@ -53,6 +53,7 @@ nav:
       - API and CLI: sdk/reference.md
   - Strata platform:
       - Setup and runtime: runtime.md
+      - Native desktop and UI kit: desktop.md
       - Packages and permissions: packages.md
       - HTTPS releases: releases.md
       - Linux sandbox: linux-sandbox.md

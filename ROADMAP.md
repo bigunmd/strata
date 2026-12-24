@@ -6,7 +6,7 @@ Prefer Rattle for platform decisions. Move one decision at a time and keep shipp
 
 On Linux x86-64, the [Rattle runtime](runtime/src/main.rt) selects the module and checks protocol, grants and input length. [Stage 0](scripts/build.sh) uses `--unproved`. The [Linux sandbox](docs/linux-sandbox.md) applies after admission. There is no formal verification.
 
-The [Python host](host/launcher.py) verifies the package and starts the approved process. [GTK and WebKit](browser/window.py) display JavaScript apps. [Pressure Lab](examples/pressure-lab/README.md) compares a Web Worker with C++/OpenMP and CUDA. [Signed packages](docs/packages.md) support trusted apps installed from files or HTTPS.
+The [Python host](host/launcher.py) verifies the package. Both desktop paths use the [native isolation adapter](platform/linux-x86_64/isolate.cpp). [GTK and WebKit](browser/window.py) display JavaScript apps. [Pressure Lab](examples/pressure-lab/README.md) compares a Web Worker with C++/OpenMP and CUDA. [Signed packages](docs/packages.md) support trusted apps installed from files or HTTPS.
 
 ## Launch decisions in Rattle
 
@@ -51,6 +51,11 @@ The [Python host](host/launcher.py) verifies the package and starts the approved
 - [ ] Review the v2 format independently. Design authority replacement, publisher-wide revocation and protection against reverting a complete profile before production use.
 - [ ] Track [Windows x86-64 and macOS ARM64/x86-64](host/targets.py) separately. Each needs a working Rattle build path, OS adapter and native install, launch, denial and cancellation tests. WSL 2 counts as Linux.
 
-## Independent GUI experiment
+## Native desktop migration
 
-- [ ] Try a Rattle entry point with GTK and WebKit through FFI or a thin adapter. Open a window, handle a click in a Rattle callback and exit cleanly. Compare build complexity and remaining glue with Python. Record whether to migrate, narrow the adapter or defer. No milestone depends on this experiment.
+- [x] [Run the desktop preview](docs/desktop.md) with a Rattle event controller and a GTK/WebKit adapter. [Test](tests/desktop.cpp) clicks, CPU consent, launch, denial and exit without Python.
+- [x] Share [UI kit v1](ui/v1/README.md) between both windows and WebKit. Build a standalone reference with `make ui`.
+- [x] Replace the Python isolation bootstrap for bundled, CPU and GPU jobs. [Check real Linux enforcement](tests/test_linux_sandbox.py).
+- [ ] Move tab identity, job ownership, cancellation and scoped grants into the Rattle controller. Replay existing multi-tab tests against both hosts.
+- [ ] Bring signed packages, storage, updates and recovery to the native host with maintained verification libraries. Keep the existing browser until the same acceptance tests pass, including Pressure Lab and CUDA.
+- [ ] Remove Python from the default browser launch. Track SDK tooling, tests and docs separately. Keep product work moving during migration.

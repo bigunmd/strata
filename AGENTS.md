@@ -2,6 +2,7 @@
 
 - Work only in Linux under WSL 2 in `~/github/strata`. Do not create a Windows checkout.
 - Use English throughout the repository, including source, comments, UI, tests, documentation, instructions and commit messages. Keep the README short.
+- Keep `make native`, `make test-native` and the native launch path independent of Python. Exercise the GTK/WebKit preview after native or UI changes. Maintain common desktop styles in `ui/v1`.
 - Use uv for Python dependencies, the lockfile and project commands. Use the pinned CPython and matching PyGObject bindings with system GTK and WebKitGTK. Do not import another interpreter’s binary extensions.
 - Use Conventional Branch names such as `feat/runtime-bootstrap`, `fix/input-limit` and `chore/toolchain`. The primary branch is `main`.
 - Use Conventional Commits, for example `feat(runtime): check launch permissions`. Do not credit co-authors or add co-author trailers. Keep Git local unless explicitly asked to publish.

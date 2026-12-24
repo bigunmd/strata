@@ -2,9 +2,9 @@
 
 ## Setup
 
-Use x86-64 Linux with AVX2, Git, Bash, Make, GNU utilities, GCC, G++ with OpenMP, curl, pkg-config, rustup and uv. The project path must have no spaces. For Ubuntu 24.04 the GUI needs a Linux display (WSLg works), GTK 3, WebKitGTK 4.1 and their typelibs, GLib and Cairo development files, and GIRepository 2.0. Tests use Xvfb and xauth. Native execution requires [Linux sandbox v1](linux-sandbox.md#requirements). CUDA requires the reviewed module and compatible NVIDIA WSL driver files. The build does not require nvcc.
+Use x86-64 Linux with AVX2, Git, Bash, Make, GNU utilities, GCC, G++ with C++20 and OpenMP, OpenSSL development headers, curl, pkg-config, rustup and uv. The project path must have no spaces. For Ubuntu 24.04 the GUI needs a Linux display (WSLg works), GTK 3, WebKitGTK 4.1 and their typelibs, GLib and Cairo development files, and GIRepository 2.0. Tests use Xvfb and xauth. Native execution requires [Linux sandbox v1](linux-sandbox.md#requirements). CUDA requires the reviewed module and compatible NVIDIA WSL driver files. The build does not require nvcc.
 
-Run `make setup` once with network access. Run `make browser` or `make test` offline after setup.
+For a Python-free subset, see the [native desktop preview](desktop.md). Run `make setup` once with network access. Run `make browser` or `make test` offline after setup.
 
 - `scripts/python.sh` bootstraps a local uv 0.14.0 in `.toolchain/` from an existing uv. It installs the CPython version in `.python-version` through user-managed uv without creating bin links. The project pins CPython 3.15.3, PyGObject 3.58.2 and Pycairo 1.29.2 via `pyproject.toml` and `uv.lock`. Python bindings are built for that ABI in `.venv/`. GTK and WebKitGTK remain system libraries. If GI headers are missing on Ubuntu 24.04, setup obtains a matching development package from Ubuntu, checks its hash against the local APT index and extracts it under `.toolchain/gi`. No system packages are installed.
 - `scripts/setup.sh` prepares the pinned [Rattle source](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) and builds AnTT via Cargo. User rustup provides nightly 2026-08-15 with the Linux musl target. The default Rust toolchain stays unchanged.
@@ -22,7 +22,7 @@ To check the active interpreter and bindings after setup:
 1. A registered page can request a mode and input. The browser binds the request to the current app and tab. The [GTK dialog](../browser/permissions.py) collects the user’s selection before a calculation starts.
 2. The [host](../host/launcher.py) obtains the actual target and checks for a local runtime adapter. It reads a trusted bundled manifest or locks and rechecks the signed package, including its identity, file inventory and platform compatibility. WSL 2 reports Linux.
 3. The [encoder](../host/selection.py) keeps a private list of file references and sends **all** declared variants to [Rattle](../runtime/src/selection.rt). Rattle matches the exact mode and platform, checks file availability, permission and payload, then returns one row ID or a reason for denial.
-4. Only a successful, well-formed reply can start a process. The host resolves the ID against the same list, rejects foreign or unavailable files and passes the checked bytes without a shell. The [sandbox adapter](../host/linux_sandbox.py) binds the approved file into a private read-only root. Installed apps use a temporary file under the package lock. The runtime and bundled apps have five-second timeouts. Packaged jobs have a 120-second timeout and stream progress events.
+4. Only a successful, well-formed reply can start a process. The host resolves the ID against the same list, rejects foreign or unavailable files and passes the checked bytes without a shell. The [sandbox adapter](../platform/linux-x86_64/isolate.cpp) binds the approved file into a private read-only root. Installed apps use a temporary file under the package lock. The runtime and bundled apps have five-second timeouts. Packaged jobs have a 120-second timeout and stream progress events.
 
 ### Native actions
 
