@@ -33,17 +33,17 @@ flowchart LR
 
 ## Run the current prototype
 
-Strata currently opens trusted local apps in WebKitGTK and checks native launch permissions. It has no package installer, signature verification or OS sandbox. Rattle stage 0 runs without program proofs.
+The [local installer](docs/packages.md) verifies signed packages and platform compatibility. Only trusted apps are supported. Link downloads and OS isolation are planned. Rattle stage 0 runs without program proofs.
 
 ```sh
 cd ~/github/strata
-make setup          # first time, includes uv and AnTT
-make browser        # strata://pressure-lab
-make test           # runtime, native solvers and sample apps
-make test-browser   # WebKit and tab lifecycle in Xvfb
+make setup          # first time
+make browser        # open the app library
+make test
+make test-browser
 ```
 
-[Pressure Lab](examples/pressure-lab/README.md) compares a Web Worker, single-threaded CPU, parallel CPU and CUDA. Enable **Native CPU** and **Native GPU**, then **Compare available modes**. Close the tab during a native run and select **Reopen Pressure Lab** to resume viewing it. Find [Pore Volume](examples/pore-volume/README.md) under **Local apps**.
+Build [Pressure Lab](examples/pressure-lab/README.md) separately with `make publisher` once and `make package`. Choose **Install package…** → `dist/pressure-lab-1.0.0.strata` → **Review package** → **Install** → **Open**. Web runs immediately. Enable **Native CPU** and **Native GPU** to compare all modes. [Pore Volume](examples/pore-volume/README.md) remains bundled.
 
 | Target | Status |
 | --- | --- |

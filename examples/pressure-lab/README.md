@@ -1,6 +1,6 @@
 # Pressure Lab
 
-Open `strata://pressure-lab` with `make browser`. The initial simulation runs in a JavaScript Web Worker with no native grants. Adjust either well, the grid or the step count. Run one row or enable **Native CPU** and **Native GPU** in the trusted toolbar and choose **Compare available modes**. Each comparison runs sequentially, starting with Web. Changing an input clears measurements.
+Build independently with `make publisher` once and `make package`. In `make browser`, [install the signed package](../../docs/packages.md) from `dist/pressure-lab-1.0.0.strata`. Open it in the app library or use `strata://pressure-lab` after installation. The initial simulation runs in a JavaScript Web Worker with no native grants. Adjust either well, the grid or the step count. Run one row or enable **Native CPU** and **Native GPU** in the trusted toolbar and choose **Compare available modes**. Each comparison runs sequentially, starting with Web. Changing an input clears measurements.
 
 Hover over the map for pressure in bar. The timeline replays sixteen measured snapshots. The initial frame is illustrative. Intermediate images are quantized to 160 × 80, the final field uses every computed cell. Playback does not delay the solver.
 
