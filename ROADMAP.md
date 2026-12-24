@@ -41,7 +41,7 @@ The [Python host](host/launcher.py) verifies the package and starts the approved
 
 - [x] Define [SDK v1](sdk/v1/contract.json). A standalone [Rattle app](sdk/starter/README.md) builds and runs without browser edits. Unknown SDK versions fail before installation.
 - [x] Build searchable [developer docs](docs/index.md), an [agent workflow](docs/sdk/agents.md) and machine-readable context from one source.
-- [ ] Enable [GitHub Pages](docs/publishing.md) and verify the first deployment and agent endpoints on the public site.
+- [x] Enable [GitHub Pages](https://bigunmd.github.io/strata/). Verify the [first deployment](https://github.com/bigunmd/strata/actions/runs/51593721439), [agent index](https://bigunmd.github.io/strata/llms.txt) and [published contract](https://bigunmd.github.io/strata/sdk/v1/contract.json).
 - [ ] Extend link delivery beyond localhost. Require user confirmation, publisher trust, signature, integrity and platform checks. Failed updates preserve the installed version and data.
 - [ ] Track [Windows x86-64 and macOS ARM64/x86-64](host/targets.py) separately. Each needs a working Rattle build path, OS adapter and native install, launch, denial and cancellation tests. WSL 2 counts as Linux.
 

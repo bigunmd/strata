@@ -8,7 +8,7 @@ Strata is an experimental browser for signed apps that combine a web UI with nat
 
 *[Pressure Lab](examples/pressure-lab/README.md) compares a JavaScript Web Worker, C++ on one or more CPU threads (OpenMP), and NVIDIA CUDA. This earlier recording shows the former permission switches. Only the opening pause was trimmed.*
 
-**[Developer SDK v1](docs/index.md)** · [Build your first app](docs/sdk/quickstart.md) · [Agent workflow](docs/sdk/agents.md) · [API and CLI](docs/sdk/reference.md)
+**[Developer SDK v1](https://bigunmd.github.io/strata/)** · [Build your first app](docs/sdk/quickstart.md) · [Agent workflow](docs/sdk/agents.md) · [API and CLI](docs/sdk/reference.md) · [llms.txt](https://bigunmd.github.io/strata/llms.txt)
 
 ## Distribution and launch roadmap
 

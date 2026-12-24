@@ -9,6 +9,8 @@ Build a local app with a web interface and a native [Rattle](https://github.com/
 | [SDK v1 reference](sdk/reference.md) | Manifest, JavaScript bridge, process I/O, error codes and limits. |
 | [Machine-readable contract](../sdk/v1/contract.json) | Version numbers, supported commands, byte limits and an input/output example. |
 
+For tools that read plain text, use the [agent index](https://bigunmd.github.io/strata/llms.txt) or the [complete SDK context](https://bigunmd.github.io/strata/llms-full.txt).
+
 ## What runs where
 
 1. The page renders locally in WebKit. JavaScript can compute without native access.
