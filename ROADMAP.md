@@ -44,7 +44,9 @@ The [Python host](host/launcher.py) verifies the package and starts the approved
 - [x] Enable [GitHub Pages](https://bigunmd.github.io/strata/). Verify the [first deployment](https://github.com/bigunmd/strata/actions/runs/51593721439), [agent index](https://bigunmd.github.io/strata/llms.txt) and [published contract](https://bigunmd.github.io/strata/sdk/v1/contract.json).
 - [x] [Install and update from HTTPS](docs/releases.md). Verify the publisher and platform, confirm the replacement and [preserve data on failure](tests/test_releases.py).
 - [x] Offer hybrid TLS 1.3 key exchange on release downloads with a strict option. [Test classic and hybrid negotiation](tests/test_releases.py).
-- [ ] Plan publisher key rotation, post-quantum package signatures and recovery for incompatible data migrations before broader distribution.
+- [x] [Recover incompatible saves](docs/releases.md#restore-a-version). Confirm a clean start, keep one signed release and restore both versions with their own saves. [Exercise interruptions and disk errors](tests/test_recovery.py).
+- [ ] Rotate publisher keys without losing app identity or data. Require a verified transition, explicit approval, replay protection and a tested recovery path for unavailable or revoked keys. Reset grants. A previously revoked key must never become trusted through local recovery.
+- [ ] Prototype dual package signatures with Ed25519 and [ML-DSA](https://csrc.nist.gov/pubs/fips/204/final) through maintained libraries. Version the package format and verify both signatures under a pinned policy. Test missing signatures, old clients and downgrade refusal before enabling it.
 - [ ] Track [Windows x86-64 and macOS ARM64/x86-64](host/targets.py) separately. Each needs a working Rattle build path, OS adapter and native install, launch, denial and cancellation tests. WSL 2 counts as Linux.
 
 ## Independent GUI experiment

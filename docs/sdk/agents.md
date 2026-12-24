@@ -75,7 +75,7 @@ Use the [recovery table](reference.md#diagnostics). Preserve failed artifacts an
 
 ## Release acceptance
 
-For a project using [updates](reference.md#updates), verify the signed HTTPS channel and release version. Check that cancellation leaves old bytes and data intact. Try the upgrade in a disposable library and confirm that user data survives, grants reset and an older package is rejected. Keep network contact and publication explicit. The host owns all download and replacement dialogs.
+For a project using [updates](reference.md#updates), verify the signed HTTPS channel and release version. Check that cancellation leaves old bytes and data intact. Try the upgrade in a disposable library and confirm that user data survives, grants reset and an older package is rejected. For a schema change, keep fixtures for both formats. Check that a mismatch warns before replacement, then save different values in both versions and confirm the [round trip](../releases.md#restore-a-version). Keep network contact and publication explicit. The host owns all download and replacement dialogs.
 
 ## Context for tools
 

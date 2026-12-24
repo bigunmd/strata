@@ -22,8 +22,22 @@ The complete package downloads for each check. Strata verifies the signature, in
 
 - Finish running jobs and saves first. Save unsaved edits in all copies of this app. The current window closes its affected tabs after a successful replacement.
 - The [store](../host/packages.py) rechecks the reviewed bytes and original installation under an exclusive lock. It stages and syncs the new file before atomic replacement. Cancellation, validation failure or failed staging leaves the old installation in place.
-- Data, cache and moved data locations stay with the publisher and app ID. A new file instance invalidates remembered grants. Older tabs in other windows must reopen before new launches or saves.
-- Publishers own data compatibility. Version records, validate them before changing anything and retain a recovery path for incompatible formats. This prototype has no automatic migration or rollback service. Removing the installation also removes its version baseline.
+- Compatible data, cache and moved data locations stay with the publisher and app ID. A new file instance invalidates remembered grants. Older tabs in other windows must reopen before new launches or saves.
+- Publishers own data compatibility. Version records, validate them before changing anything and retain a recovery path for incompatible formats. Strata does not run migration scripts. Removing the installation also removes its version baseline.
+
+## Restore a version
+
+**App library → Restore version…** switches to the last installed signed package and its saved data without downloading anything. Check the version and save size, then confirm. Older code can lack fixes. Open the app again to use the restored save. A second restore switches back, including any data saved in the newer version.
+
+- Before every successful update the host keeps one local recovery copy. The copy contains the outgoing signed package and the exact saved text. Missing and empty saves remain distinct. The library includes its size in **Total**.
+- When the incoming manifest declares a [save schema](packages.md#app-storage), Strata checks the active save against those rules. On mismatch the user can cancel or choose **Update and start empty**. The old save stays in the recovery copy. Without a schema Strata preserves the active record and cannot predict compatibility.
+- An ordinary update replaces the previous recovery copy. If a newer version is already in that copy, use **Restore version…** to return to its saved state. Downloading that release again starts a new update instead. Export important records before switching versions.
+- Finish active native jobs and writes first. Restoring closes this app's tabs, drops their unsaved edits and clears the cache. The current version and its save become the next recovery copy. CPU and GPU grants reset. Web content cannot request a rollback.
+- Recovery files live under `recovery/<publisher>/` in the local profile, even when the active data directory is on another drive. Keep that drive connected. The copy has no separate encryption. It is excluded from app storage, save export and cache. Removing an app also deletes its recovery copy after confirmation. Choosing to keep data on removal keeps only the active record.
+
+The [host](../host/recovery.py) checks the profile, app, publisher, current package digest, stored checksum and package signature. The checksum detects accidental damage. It cannot authenticate data against someone with write access to the profile. The installer journals the outgoing version before changing data. If the process stops, the next locked open uses the installed package digest to finish the switch or recover the old save. An unavailable drive or invalid journal can block access until repaired. This is local recovery for process interruptions, with no guarantee against filesystem failure or power loss across devices.
+
+[Recovery tests](../tests/test_recovery.py) · [Incompatible save demo test](../tests/browser_releases.py)
 
 ## Transport policy
 

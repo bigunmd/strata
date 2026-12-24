@@ -99,6 +99,17 @@ review.onclick = () => Strata.requestUpdate().catch(e => { note.textContent = e.
 
 Call these methods only from explicit user actions. Neither takes a URL, path, grant or command. `checkForUpdates()` requests a download for comparison and returns `{status, version}` with `current`, `available` or `cancelled`. The version may be null after cancellation. `requestUpdate()` requests a fresh check and a native review. It can return `current` or `cancelled`. Successful installation closes the old tab, so save edits before requesting a review. Handle `UPDATE`, `UNAVAILABLE` and `BUSY` errors. See [Square Lab](../apps/square-lab/index.md) for both paths.
 
+### Save compatibility
+
+Keep the save format stable or version it explicitly. When a release declares a top-level `[save]` table, Strata checks the existing UTF-8 record before upgrading. The table must describe an exact flat JSON object of integers. Each key accepts either a nonempty list of allowed integers or an inclusive minimum, maximum and positive step. For example, a release that reads `{"number":42}` can declare the following table.
+
+```toml
+[save]
+number = { min = 0, max = 9999, step = 1 }
+```
+
+This is also the import contract. Validate every record in application code. The host does not rewrite old records or infer formats from the version number. Test absent, compatible, malformed and incompatible records, then [restore each version](../releases.md#restore-a-version) and compare both saves. The app has no API for reading recovery files.
+
 ## Rattle process and test cases
 
 The [starter entry point](../../sdk/starter/src/main.rt) uses [byte I/O](../../platform/linux-x86_64/src/lib.rt). Strata supplies the exact UTF-8 input on stdin followed by EOF. It adds no newline. Validate the entire input in native code even when JavaScript has checked it. Write the result to stdout and exit 0. Nonzero exits reject the page promise. Each newline-terminated JSON object on stderr is a progress event, for example `{"fraction":0.5}`. Use at most 128 events. The app has 4 MiB stdout, 1 MiB stderr and 120 seconds of elapsed time. Review all [resource limits](../linux-sandbox.md#per-job-limits).
