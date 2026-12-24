@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a reproducible problem with Strata or its examples.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report will be public. Remove personal data, tokens and signing keys.
+        For a security issue, [report privately](https://github.com/bigunmd/strata/security/advisories/new).
+  - type: input
+    id: revision
+    attributes:
+      label: Strata version
+      description: Run `git rev-parse --short HEAD` in the checkout, or enter the package version.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include OS, CPU architecture and WSL version if applicable. For GPU runs, include the device and driver.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Give the command or click sequence, app inputs, mode and native permissions.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+      description: Explain the difference and include any relevant redacted error message.
+    validations:
+      required: true

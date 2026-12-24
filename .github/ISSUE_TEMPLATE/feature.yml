@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest an improvement to a Strata workflow.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing requests first. Keep sensitive information out of public issues.
+        For a security issue, [report privately](https://github.com/bigunmd/strata/security/advisories/new).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the workflow, who it affects and where it breaks down.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would success look like?
+      description: Give an example of the expected behavior and how to check it.
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Alternatives or constraints
+      description: Mention existing workarounds, relevant platforms and any changes to native permissions.
