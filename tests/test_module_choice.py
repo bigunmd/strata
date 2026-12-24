@@ -34,7 +34,7 @@ class ModuleChoice(unittest.TestCase):
                                 mode, None, self.root)
 
     def test_approved_variant_and_payload(self):
-        def inspect(binary, data, progress):
+        def inspect(binary, data, progress, control):
             return Path(binary).read_bytes(), data
 
         for name, cpu, gpu, expected in [

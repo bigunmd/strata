@@ -58,7 +58,7 @@ def _catalog(manifest, installed, build):
     return rows, files
 
 
-def choose(runtime: Path, manifest, installed, target, mode, cpu, gpu, payload):
+def choose(runtime: Path, manifest, installed, target, mode, cpu, gpu, payload, control=None):
     if type(cpu) is not bool or type(gpu) is not bool:
         raise LaunchError("Invalid native grants.")
     requested = _name(mode)
@@ -69,7 +69,10 @@ def choose(runtime: Path, manifest, installed, target, mode, cpu, gpu, payload):
     # One extra byte is sufficient for an oversize refusal. Never truncate an approved input.
     data = payload[:1025]
     frame = header + requested + rows + len(data).to_bytes(2, "little") + data
-    result = subprocess.run([runtime], input=frame, capture_output=True, timeout=5)
+    if control:
+        result = control.run(runtime, frame, timeout=5, admission=True)
+    else:
+        result = subprocess.run([runtime], input=frame, capture_output=True, timeout=5)
     if result.returncode:
         message = ERRORS.get(result.returncode, "Runtime failed.")
         raise LaunchError(message.format(target=target))
