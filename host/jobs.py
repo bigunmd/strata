@@ -13,15 +13,17 @@ class Jobs:
         self.notify = notify
         self.sequence = 0
         self.latest = {}
+        self.identities = {}
         self.active = None
 
-    def start(self, app_id, mode, payload, cpu, gpu):
+    def start(self, app_id, mode, payload, cpu, gpu, identity):
         if self.active:
             raise ValueError("Another native job is running.")
         self.sequence += 1
         job = dict(id=self.sequence, mode=mode, input=payload, state="running", events=[])
         self.active = app_id
         self.latest[app_id] = job
+        self.identities[app_id] = identity
         self.notify(app_id, dict(job, events=[]))
         start = monotonic()
 
@@ -29,7 +31,8 @@ class Jobs:
             self.dispatch(self.progress, app_id, job, event)
 
         def execute():
-            result = launch(app_id, payload.encode(), cpu, allow_gpu=gpu, mode=mode, progress=progress)
+            result = launch(app_id, payload.encode(), cpu, allow_gpu=gpu, mode=mode, progress=progress,
+                            identity=identity)
             if result.returncode:
                 reason = result.stderr.decode(errors="replace").strip()
                 return {"error": reason or f"Native process exited with {result.returncode}."}

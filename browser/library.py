@@ -1,0 +1,183 @@
+"""Native library UI. Only this trusted surface can install or remove apps."""
+from pathlib import Path
+
+from gi.repository import Gtk
+
+from host.launcher import LaunchError, REGISTRY, ROOT, package
+from host.targets import native_target
+
+
+STYLE = b"""
+#library {background: #f2f6f8;}
+#library label {color: #19384b;}
+#library button label {color: inherit;}
+#library #headline {font-size: 28px; font-weight: bold;}
+#library #hint {font-size: 14px; color: #496878;}
+#library #section {color: #496878; font-size: 12px; font-weight: bold; letter-spacing: 1px;}
+#library #card {background: white; border: 1px solid #dbe6eb; border-radius: 14px; padding: 20px;}
+#library #name {font-size: 17px; font-weight: bold;}
+#library #badge {background: #e0f3f0; color: #08776d; border-radius: 12px; font-weight: bold; font-size: 20px;}
+#library button {background: #e8f1f4; color: #23495d; border: none;
+                 border-radius: 9px; padding: 10px 20px; font-weight: bold;
+                 text-shadow: none; box-shadow: none;}
+#library button:hover {background: #d4e6ec;}
+#library #install {background: #08776d; color: white;}
+#library #install:hover {background: #05635c;}
+#library #remove {background: transparent; color: #9d453d;}
+#library #remove:hover {background: #ffece6;}
+#library #remove:disabled {color: #8799a0;}
+#library #message {color: #08776d; font-weight: bold;}
+"""
+
+
+def label(text, name):
+    return Gtk.Label(label=text, name=name, xalign=0, wrap=True)
+
+
+def button(title, action, name="action"):
+    item = Gtk.Button(label=title, name=name, valign=Gtk.Align.CENTER)
+    item.connect("clicked", lambda _: action())
+    return item
+
+
+class Library(Gtk.ScrolledWindow):
+    def __init__(self, window):
+        super().__init__(name="library")
+        self.window = window
+        self.store = window.store
+        self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        self.column.set_margin_start(52)
+        self.column.set_margin_end(52)
+        self.column.set_margin_top(44)
+        self.column.set_margin_bottom(32)
+        self.add(self.column)
+
+    def refresh(self, message=None):
+        for child in self.column.get_children():
+            child.destroy()
+        self.open_buttons, self.remove_buttons = {}, {}
+        heading = Gtk.Box(spacing=10)
+        heading.pack_start(label("App library", "headline"), True, True, 0)
+        self.install_button = button("Install package…", self.choose, "install")
+        heading.add(self.install_button)
+        self.column.add(heading)
+        self.column.add(label("Choose a signed local .strata file. Native access stays off until you grant it.", "hint"))
+        if message:
+            self.column.add(label(message, "message"))
+        self.column.add(label("INSTALLED", "section"))
+        paths = sorted(self.store.apps.glob("*.strata"))
+        if not paths:
+            self.column.add(label("No installed apps yet. Use Install package to add your first app.", "card"))
+        for path in paths:
+            try:
+                app = self.store.get(path.stem)
+                self.card(path.stem, app.manifest, app)
+            except (LaunchError, OSError) as exc:
+                self.column.add(label(f"{path.name} could not be opened. {exc}", "card"))
+        bundled = [(key, package(key)[1]) for key, folder in REGISTRY["apps"].items()
+                   if (ROOT / folder / "app.toml").is_file()]
+        if bundled:
+            self.column.add(label("BUNDLED EXAMPLES", "section"))
+            for key, manifest in bundled:
+                self.card(key, manifest)
+        self.column.show_all()
+
+    def card(self, key, manifest, app=None):
+        title = manifest["title"]
+        row = Gtk.Box(name="card", spacing=14)
+        badge = Gtk.Label(label="".join(word[0] for word in title.split()[:2]).upper(), name="badge")
+        badge.set_size_request(52, 52)
+        row.add(badge)
+        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, valign=Gtk.Align.CENTER)
+        info.add(label(title, "name"))
+        detail = f"strata://{key}"
+        if app:
+            detail += f"   ·   v{manifest['version']}   ·   Verified local publisher"
+        active = self.window.jobs.active == key
+        if active:
+            detail += "   ·   Job running"
+        info.add(label(detail, "hint"))
+        row.pack_start(info, True, True, 0)
+        if app:
+            remove = button("Remove", lambda: self.remove(app), "remove")
+            remove.set_sensitive(not active)
+            if active:
+                remove.set_tooltip_text("Wait for the native job to finish before removing this app.")
+            self.remove_buttons[key] = remove
+            row.add(remove)
+        self.open_buttons[key] = button("View job" if active else "Open", lambda: self.window.open_app(key))
+        row.add(self.open_buttons[key])
+        self.column.add(row)
+
+    def choose(self):
+        dialog = Gtk.FileChooserDialog(title="Choose a local Strata package", transient_for=self.window,
+                                       modal=True, action=Gtk.FileChooserAction.OPEN)
+        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Review package", Gtk.ResponseType.ACCEPT)
+        dialog.set_local_only(True)
+        files = Gtk.FileFilter()
+        files.set_name("Strata packages (*.strata)")
+        files.add_pattern("*.strata")
+        dialog.add_filter(files)
+        if (ROOT / "dist").is_dir():
+            dialog.set_current_folder(str(ROOT / "dist"))
+
+        def selected(widget, response):
+            filename = widget.get_filename()
+            widget.destroy()
+            if response == Gtk.ResponseType.ACCEPT and filename:
+                self.review(Path(filename))
+
+        dialog.connect("response", selected)
+        dialog.show_all()
+
+    def confirm(self, question, description, action, accept):
+        dialog = Gtk.MessageDialog(transient_for=self.window, modal=True, text=question,
+                                   secondary_text=description, message_type=Gtk.MessageType.QUESTION)
+        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, action, Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+        def respond(widget, response):
+            widget.destroy()
+            if response == Gtk.ResponseType.ACCEPT:
+                try:
+                    accept()
+                except (LaunchError, OSError) as exc:
+                    self.window.notice(str(exc))
+
+        dialog.connect("response", respond)
+        dialog.show_all()
+
+    def review(self, path):
+        try:
+            candidate = self.store.inspect(path)
+            app = candidate.manifest
+            grants = sorted({mode["requires"].upper() for mode in app["modes"].values()})
+            text = (f"Version {app['version']}   ·   {native_target()}\n"
+                    f"Verified local publisher   ·   {candidate.publisher}\n\n"
+                    f"Optional permissions: {', '.join(grants)}. Installation grants none.\n"
+                    "Native programs run as your Linux user without an OS sandbox.")
+
+            def install():
+                self.store.install(candidate, REGISTRY["apps"])
+                self.refresh(f"{app['title']} installed. Select Open to start.")
+
+            self.confirm(f"Install {app['title']}?", text, "Install", install)
+        except (LaunchError, OSError) as exc:
+            self.window.notice(str(exc))
+
+    def remove(self, app):
+        key = app.manifest["id"]
+        title = app.manifest["title"]
+
+        def uninstall():
+            jobs = self.window.jobs
+            if jobs.active == key:
+                raise LaunchError("Wait for this app's native job to finish.")
+            self.store.remove(key, app.identity)
+            jobs.latest.pop(key, None)
+            jobs.identities.pop(key, None)
+            self.refresh(f"{title} removed. You can reinstall it from the original file.")
+
+        self.confirm(f"Remove {title}?", "This removes the installed copy and its last job result. "
+                     "Your original package file will be kept.", "Remove", uninstall)
