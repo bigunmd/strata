@@ -1,5 +1,6 @@
-//! One launch per process. The host supplies a trusted header and the
-//! exact bytes it intends to send to the application. No paths or commands.
+//! One decision per invocation. The runtime receives no file paths or commands.
+mod selection;
+
 const LEGACY: i32 = 1;
 const NATIVE: i32 = 2;
 const GPU: i32 = 2;
@@ -9,6 +10,8 @@ const MAX_INPUT: u32 = 1024;
 #[unconfined]
 fn main() -> u8 {
     let version = core::next_byte();
+    if version == 3 { return selection::decide(); }
+    // Old browser processes send a three-byte header and expect status only.
     let requested = core::next_byte();
     let granted = core::next_byte();
     if version == -2 || requested == -2 || granted == -2 {

@@ -1,0 +1,116 @@
+//! Frame 3: trusted host facts plus a bounded catalog. IDs are 1-based row numbers.
+//! Read the whole catalog before approving. See docs/runtime.md for the wire format.
+const INVALID: u8 = 64;
+const CPU_DENIED: u8 = 65;
+const TOO_LARGE: u8 = 66;
+const GPU_DENIED: u8 = 67;
+const NO_MODE: u8 = 68;
+const NO_VARIANT: u8 = 69;
+const NO_ADAPTER: u8 = 70;
+const MISSING_FILE: u8 = 71;
+const BAD_TARGET: u8 = 72;
+const AMBIGUOUS: u8 = 73;
+const IO_ERROR: u8 = 74;
+
+fn known(target: i32) -> bool {
+    target == 1 || target == 2 || target == 4 || target == 8
+}
+
+// Empty names denote the default mode of a protocol 1 app.
+#[unconfined]
+fn read_name(buf: &mut [u8; 63]) -> i32 {
+    let size = core::next_byte();
+    if size < 0 || size > 63 { return -1; }
+    let mut i = 0usize;
+    while i < size as usize {
+        let c = core::next_byte();
+        let letter = c >= 97 && c <= 122;
+        if !letter && (i == 0 || (c != 45 && (c < 48 || c > 57))) { return -1; }
+        buf[i] = c as u8;
+        i += 1;
+    }
+    size
+}
+
+fn equal(a: &[u8; 63], b: &[u8; 63], size: usize) -> bool {
+    let mut i = 0usize;
+    while i < size {
+        if a[i] != b[i] { return false; }
+        i += 1;
+    }
+    true
+}
+
+#[unconfined]
+fn payload() -> u8 {
+    let low = core::next_byte();
+    let high = core::next_byte();
+    if low < 0 || high < 0 { return INVALID; }
+    let size = high * 256 + low;
+    if size == 0 { return INVALID; }
+    if size > 1024 { return TOO_LARGE; }
+    let mut n = 0i32;
+    while n < size {
+        let byte = core::next_byte();
+        if byte == -2 { return IO_ERROR; }
+        if byte == -1 { return INVALID; }
+        n += 1;
+    }
+    let end = core::next_byte();
+    if end == -2 { return IO_ERROR; }
+    if end == -1 { 0 } else { INVALID }
+}
+
+#[unconfined]
+pub fn decide() -> u8 {
+    let protocol = core::next_byte();
+    let target = core::next_byte();
+    let adapters = core::next_byte();
+    let grants = core::next_byte();
+    let count = core::next_byte();
+    if (protocol != 1 && protocol != 2) || count < 1 || count > 64 ||
+        grants < 0 || grants > 3 || adapters < 0 || adapters > 15 { return INVALID; }
+    if !known(target) { return BAD_TARGET; }
+    if (target & adapters) == 0 { return NO_ADAPTER; }
+
+    let mut request = [0u8; 63];
+    let size = read_name(&mut request);
+    if size < 0 { return INVALID; }
+    let mut name = [0u8; 63];
+    let mut found_mode = false;
+    let mut selected = 0i32;
+    let mut required = 0i32;
+    let mut available = false;
+    let mut row = 0i32;
+    while row < count {
+        row += 1;
+        let length = read_name(&mut name);
+        let platform = core::next_byte();
+        let access = core::next_byte();
+        let present = core::next_byte();
+        if length < 0 || !known(platform) || (access != 1 && access != 2) ||
+            (present != 0 && present != 1) { return INVALID; }
+        if (protocol == 1 && (length != 0 || access != 1)) ||
+            (protocol == 2 && length == 0) { return INVALID; }
+        if length == size && equal(&request, &name, size as usize) {
+            found_mode = true;
+            if platform == target {
+                if selected != 0 { return AMBIGUOUS; }
+                selected = row;
+                required = access;
+                available = present == 1;
+            }
+        }
+    }
+
+    if !found_mode { return NO_MODE; }
+    if selected == 0 { return NO_VARIANT; }
+    if !available { return MISSING_FILE; }
+    if (grants & required) == 0 {
+        return if required == 1 { CPU_DENIED } else { GPU_DENIED };
+    }
+    let status = payload();
+    if status != 0 { return status; }
+    if !core::put_byte(3) || !core::put_byte(selected as u8) { return IO_ERROR; }
+    0
+}

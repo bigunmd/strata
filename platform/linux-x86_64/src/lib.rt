@@ -27,3 +27,8 @@ pub mod prelude {}
 pub trait Drop {
     fn drop(&mut self);
 }
+
+// Stage 0 needs this bound for fixed-size byte buffers initialized by repetition.
+#[lang = "copy"]
+pub trait Copy {}
+impl Copy for u8 {}
