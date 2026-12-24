@@ -8,7 +8,7 @@ ECHO := $(BIN)/echo
 # Upstream stage 0 shares generated mounts and the AnTT cache.
 .NOTPARALLEL:
 .PHONY: all python-env setup runtime pore-volume echo demo test
-all: runtime pore-volume pressure
+all: runtime pore-volume
 setup: python-env
 	bash scripts/setup.sh
 
@@ -30,7 +30,7 @@ $(ECHO): $(wildcard tests/echo/src/*.rt) $(COMMON)
 demo: all python-env
 	@printf '4 3\n' | $(PY) -m host pore-volume --allow-cpu
 
-test: all echo python-env
+test: all echo pressure python-env
 	bash examples/pore-volume/tests/run.sh $(EXAMPLE)
 	$(PY) -m unittest discover -s tests -v
 	$(PY) -m unittest discover -s examples/pressure-lab/tests -v
@@ -39,8 +39,17 @@ test: all echo python-env
 browser: all python-env
 	$(PY) -m browser
 
-test-browser: all python-env
+test-browser: all pressure python-env
 	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest tests.browser_smoke -v
 	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest discover -s examples/pressure-lab/tests -p browser_lab.py -v
 
-include examples/pressure-lab/native.mk
+# App builds stay optional. The browser does not load app makefiles.
+.PHONY: publisher pressure package
+publisher: python-env
+	$(PY) -m scripts.package --publisher
+
+pressure:
+	$(MAKE) -f examples/pressure-lab/native.mk BIN=build/linux-x86_64 pressure
+
+package: pressure python-env
+	$(PY) -m scripts.package examples/pressure-lab
