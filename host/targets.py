@@ -1,8 +1,8 @@
-"""Supported target names and exact native variant selection."""
+"""Host platform detection and stable target bits for the runtime."""
 import platform
-from pathlib import Path
 
-TARGETS = {"linux-x86_64", "windows-x86_64", "macos-aarch64", "macos-x86_64"}
+TARGET_BITS = {"linux-x86_64": 1, "windows-x86_64": 2, "macos-aarch64": 4, "macos-x86_64": 8}
+TARGETS = frozenset(TARGET_BITS)
 ADAPTERS = {"linux-x86_64": "strata-runtime"}
 
 
@@ -17,12 +17,3 @@ def native_target():
     if key not in TARGETS:
         raise LaunchError(f"Unsupported target: {key}")
     return key
-
-
-def select_variant(variants, target):
-    if target not in TARGETS or target not in variants:
-        raise LaunchError(f"No app build for {target}.")
-    name = variants[target]
-    if not name or Path(name).name != name or name in {".", ".."}:
-        raise LaunchError("Expected a local binary name.")
-    return name

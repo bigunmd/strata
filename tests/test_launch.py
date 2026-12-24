@@ -44,8 +44,7 @@ class RuntimeTests(unittest.TestCase):
 
 
 class PlatformTests(unittest.TestCase):
-    def test_exact_selection(self):
-        variants = {key: f"app-{key}" for key in host.TARGETS}
+    def test_platform_detection_and_missing_adapter(self):
         for system, machine, target in [
             ("Linux", "x86_64", "linux-x86_64"),
             ("Windows", "AMD64", "windows-x86_64"),
@@ -54,10 +53,7 @@ class PlatformTests(unittest.TestCase):
         ]:
             with patch("platform.system", return_value=system), patch("platform.machine", return_value=machine):
                 self.assertEqual(host.native_target(), target)
-                self.assertEqual(host.select_variant(variants, target), f"app-{target}")
                 if system != "Linux":
-                    with self.assertRaisesRegex(host.LaunchError, "No app build"):
-                        host.select_variant({"linux-x86_64": "app"}, target)
                     with patch.object(subprocess, "run") as run:
                         with self.assertRaisesRegex(host.LaunchError, "No runtime adapter"):
                             host.launch("pore-volume", b"x", True)

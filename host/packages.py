@@ -19,6 +19,7 @@ from .targets import ADAPTERS, TARGETS, LaunchError, native_target
 MAGIC = b"STRATA\x00\x01"
 LIMIT = 32 * 1024 * 1024
 NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
+BINARY = re.compile(r"[a-z0-9][a-z0-9_-]{0,80}(?:\.exe)?")
 ASSET = re.compile(r"[a-z0-9_-]{1,80}\.(css|js)")
 INCLUDE = re.compile(r"<!-- include ([a-z0-9_-]+[.](?:js|css)) -->")
 
@@ -59,7 +60,7 @@ def contents(manifest, target):
         require(isinstance(variants, dict) and set(variants) <= TARGETS, "Unknown platform.")
         require(target in variants, f"No {name} variant for {target}.")
         for platform, binary in variants.items():
-            require(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,80}(?:\.exe)?", binary),
+            require(BINARY.fullmatch(binary),
                     "Invalid binary name.")
             path = f"bin/{platform}/{binary}"
             require(path not in files, "Each mode needs its own native binary.")

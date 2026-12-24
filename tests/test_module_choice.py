@@ -75,3 +75,36 @@ class ModuleChoice(unittest.TestCase):
                 with self.assertRaisesRegex(launcher.LaunchError, reason):
                     launcher.launch("pore-volume", b"x" * size, cpu, allow_gpu=gpu, mode=mode)
                 self.assertTrue(all(call.args[0][0].name == "strata-runtime" for call in run.call_args_list))
+
+    def test_host_sends_all_rows_and_keeps_paths_private(self):
+        with patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            with self.assertRaisesRegex(launcher.LaunchError, "Unsupported app mode"):
+                self.request("other", True, True)
+        run.assert_called_once()
+        frame = run.call_args.kwargs["input"]
+        self.assertEqual(frame, bytes([3, 2, 1, 1, 3, 5]) + b"\x05other"
+                         + b"\x08parallel\x02\x01\x01\x08parallel\x01\x01\x01"
+                         + b"\x06device\x01\x02\x01\x06single\x01\x01\x01"
+                         + b"\x03mac\x04\x01\x01\x01\x00x")
+
+    def test_invalid_runtime_reply_cannot_launch(self):
+        for reply in [b"", b"\x03", b"\x02\x02", b"\x03\x00", b"\x03\x06",
+                      b"\x03\x02extra", b"\x03\x01"]:
+            with self.subTest(reply=reply), patch.object(subprocess, "run") as run, \
+                    patch.object(launcher, "_stream") as start:
+                run.return_value = subprocess.CompletedProcess([], 0, stdout=reply)
+                with self.assertRaises(launcher.LaunchError):
+                    self.request("parallel", True, False)
+                start.assert_not_called()
+
+    def test_missing_executable_and_invalid_filename(self):
+        del self.package.files["bin/linux-x86_64/one"]
+        with patch.object(launcher, "_stream") as start:
+            with self.assertRaisesRegex(launcher.LaunchError, "Missing native build"):
+                self.request("single", True, False)
+            start.assert_not_called()
+        self.manifest["modes"]["single"]["variants"]["linux-x86_64"] = "../other"
+        with patch.object(subprocess, "run") as run:
+            with self.assertRaisesRegex(launcher.LaunchError, "Invalid native variant"):
+                self.request("single", True, False)
+            run.assert_not_called()
