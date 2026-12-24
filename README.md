@@ -2,6 +2,10 @@
 
 Strata combines a web UI with optional native computation. Strata Browser displays the app. Strata Runtime checks native launch requests in Rattle.
 
+![Pressure Lab opens in Strata. After CPU and GPU access is granted, Web Worker, single-threaded CPU, parallel CPU and CUDA produce matching pressure fields.](docs/pressure-lab.gif)
+
+*One recorded run on a 384 × 192 grid over 8,192 steps. Only the blank opening pause was trimmed. The final results stay on screen for 4.5 seconds.*
+
 ## Distribution and launch roadmap
 
 Opening a link only displays a page. The prototype supports local links and separate native grants. Public distribution and OS isolation are planned.
