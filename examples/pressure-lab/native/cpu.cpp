@@ -1,9 +1,12 @@
 #include "model.hpp"
 #include <omp.h>
+#include <cstdlib>
 
 void solve(Model &m) {
     const int w = m.width;
-    const int threads = PARALLEL ? std::min(omp_get_max_threads(), 20) : 1;
+    // Leave scheduling room for the UI. An explicit OpenMP setting wins.
+    int limit = std::getenv("OMP_NUM_THREADS") ? omp_get_max_threads() : 12;
+    const int threads = PARALLEL ? std::min(limit, omp_get_num_procs()) : 1;
     omp_set_dynamic(0);
     #pragma omp parallel num_threads(threads) if(threads > 1)
     {

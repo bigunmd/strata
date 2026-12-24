@@ -1,4 +1,5 @@
-home = "pore-volume"
+home = "pressure-lab"
 
 [apps]
+pressure-lab = "examples/pressure-lab"
 pore-volume = "examples/pore-volume"

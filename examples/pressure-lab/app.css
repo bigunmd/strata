@@ -1,0 +1,73 @@
+* {box-sizing:border-box}
+body {margin:0; background:#eef3f6; color:#173447; font:15px Lato,sans-serif; font-variant-numeric:tabular-nums}
+main {max-width:1240px; margin:auto; padding:18px 3% 22px}
+header,.bar,.line,.scale,.timeline,.choices {display:flex; align-items:center; gap:12px}
+header {margin:0 0 15px}
+h1,h2,p {margin:0}
+h1 {font-size:25px; letter-spacing:-.6px}
+h2 {font-size:17px}
+p,#device {font-size:13px; color:#526d7d; line-height:1.4}
+#status {margin-left:auto; padding:8px 15px; color:#11665e; background:#d8eee9; border-radius:24px; font-size:14px; font-weight:700}
+#status.error {background:#fde8d9; color:#953712}
+.layout {display:grid; grid-template-columns:minmax(0,1fr) 30%; gap:16px}
+section {border:1px solid #dae5e9; border-radius:16px; background:#fff; box-shadow:0 3px 10px #17344705}
+.map {min-width:0; display:flex; flex-direction:column; justify-content:space-between; color:white; background:#0d2436; border:none; overflow:hidden}
+.bar {min-height:40px; padding:0 20px}
+.map .bar {padding-top:5px}
+#gridLabel,#stepLabel,.scale,#timeLabel {font-size:13px; color:#c0d8e4}
+#stepLabel,#device,output {margin-left:auto}
+.plot {position:relative; width:100%; height:clamp(215px,35vh,370px)}
+canvas {width:100%; height:100%; display:block; cursor:crosshair}
+.tag {position:absolute; top:calc(50% - 68px); display:flex; gap:6px; align-items:center; background:#0c1e2fde; font-size:13px; font-weight:bold; padding:7px 10px; border:1px solid #ffffff35; border-radius:7px; pointer-events:none; transform:translateX(-50%)}
+.tag:after {content:''; position:absolute; top:100%; height:26px; width:1px; background:white; left:50%}
+#injector {left:34.375%}
+#producer {left:65.625%}
+#injector strong {color:#ffce83}
+#producer strong {color:#72e6fd}
+#probe {position:absolute; pointer-events:none; padding:5px 9px; color:white; background:#0c2036ee; border-radius:6px}
+.scale {width:69%; align-self:center; margin:4px 0 8px}
+.scale div {height:7px; flex:1; border-radius:8px; background:linear-gradient(90deg,#75f7ec,#239ee8,#245294,#12283c,#9d4145,#fa783c,#ffe07c); position:relative}
+.scale div:after {content:'250'; position:absolute; left:50%; bottom:-4px; transform:translateX(-50%); color:white; background:#12283c; padding:0 6px}
+.timeline {padding:7px 20px 12px; border-top:1px solid #ffffff15}
+#play {width:32px; height:30px; font-size:14px; padding:0; background:#ffffff18; color:white}
+#timeLabel {width:70px; text-align:right}
+input[type=range] {flex:1; width:100%; cursor:pointer; accent-color:#119b90; margin:4px 0}
+.settings {padding:20px 22px; display:flex; flex-direction:column; justify-content:space-between; gap:8px}
+.line {font-weight:700; gap:6px}
+.line:before,.mode:before {content:''; display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--ink)}
+.hot {--ink:#e86b34}
+.cold {--ink:#1786cf}
+#high {accent-color:#e86b34; flex:none}
+#low {accent-color:#1786cf; flex:none}
+output {color:var(--ink)}
+.choices label {flex:1; font-size:13px; font-weight:bold; color:#405c6d}
+select,button {font:inherit; cursor:pointer; border-radius:8px; border:0}
+select {display:block; margin-top:7px; width:100%; padding:9px 6px; color:#173447; background:#f4f7fa; border:1px solid #dce6ec}
+button {background:#e5f2f1; color:#076963; font-weight:bold; padding:6px 15px}
+button:hover:enabled {filter:brightness(.92)}
+button:disabled,select:disabled,input:disabled {opacity:.55; cursor:default}
+#compare {background:#08786e; color:white; width:100%; padding:13px 5px; margin-bottom:9px}
+#permission {min-height:36px}
+.results {margin-top:15px; overflow:hidden}
+.results .bar {min-height:43px}
+table {width:100%; border-collapse:collapse; font-size:14px; text-align:right}
+th,td {padding:5px 17px; white-space:nowrap; border-top:1px solid #e6eef2}
+th {background:#f6f9fa; font-size:12px; color:#526d7d}
+th:first-child,td:first-child {text-align:left; width:24%}
+td:last-child {width:12%}
+.mode {font-weight:bold}
+.mode:before {margin-right:9px}
+td button {font-size:13px; min-width:84px}
+tr.active {background:#ecfaf7}
+.good {color:#09756b; font-weight:bold}
+.bad {color:#b53c24}
+#detail {border-top:1px solid #e6eef2; padding:8px 18px}
+@media(max-width:940px) {
+ .layout {grid-template-columns:minmax(0,1fr) 33%}
+ .settings {padding:15px}
+ .tag {font-size:11px; padding:6px}
+ th,td {padding:6px 9px}
+ .choices {gap:6px}
+ .choices select {font-size:12px; padding:7px 2px}
+ .plot {height:26vw}
+}

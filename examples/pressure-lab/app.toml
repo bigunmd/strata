@@ -1,0 +1,14 @@
+title = "Pressure Lab"
+protocol = 2
+
+[modes.single]
+requires = "cpu"
+variants.linux-x86_64 = "pressure-one"
+
+[modes.multi]
+requires = "cpu"
+variants.linux-x86_64 = "pressure-many"
+
+[modes.cuda]
+requires = "gpu"
+variants.linux-x86_64 = "pressure-cuda"
