@@ -8,3 +8,4 @@
 - Write the runtime and native apps in Rattle. Keep app-specific logic, UI and limits outside the generic runtime and browser. Keep platform dependencies in adapters.
 - Only run trusted local apps. Do not expose a command runner to web content. Never describe a launch check as a sandbox.
 - Run `make test` for changes and `make test-browser` for the GUI. Report any unverified steps. Keep build products and tools out of Git.
+- For app work, start with [the agent workflow](docs/sdk/agents.md) and [the SDK contract](sdk/v1/contract.json). Keep generated apps independent of the host. Run `make docs` for documentation or SDK changes.

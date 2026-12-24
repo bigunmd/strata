@@ -92,4 +92,4 @@ The archive contains `app.toml`, `index.html`, listed local JS/CSS resources, an
 
 Installation links a fully written temporary file into the app directory without replacing existing files. The browser reads UI bytes directly from the archive. After Rattle approval it writes only the selected executable to a private temporary directory under a fixed name and removes it after the job. A shared lock on the installed copy prevents removal during native execution.
 
-Only trusted local apps are supported. Signatures authenticate the publisher and file contents. They cannot establish that code is safe. Linux limits the native child separately from the browser and its storage API. Arbitrary remote installation, key rotation and a public SDK remain out of scope.
+Only trusted local apps are supported. Signatures authenticate the publisher and file contents. They cannot establish that code is safe. Linux limits the native child separately from the browser and its storage API. The [developer SDK](sdk/quickstart.md) builds single-mode CPU apps with a separate development publisher. Remote installation beyond localhost and key rotation remain out of scope.

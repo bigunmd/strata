@@ -73,3 +73,14 @@ serve: all python-env
 
 stop-server:
 	$(PY) -m scripts.links stop
+
+# The documentation build has its own lockfile and needs no GUI or Rattle toolchain.
+DOCS_UV := $(if $(wildcard .toolchain/uv-dist/bin/uv),.toolchain/uv-dist/bin/uv,uv)
+MKDOCS := $(DOCS_UV) run --project tools/docs --python $(shell cat .python-version) --locked mkdocs
+
+.PHONY: docs docs-serve
+docs:
+	$(MKDOCS) build --strict
+
+docs-serve:
+	$(MKDOCS) serve --dev-addr 127.0.0.1:8000
