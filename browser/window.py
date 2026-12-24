@@ -16,12 +16,12 @@ from host.launcher import LaunchError, REGISTRY, launch, package
 
 
 class Browser(Gtk.Window):
-    def __init__(self):
+    def __init__(self, store=None):
         super().__init__(title="Strata Browser")
         self.set_default_size(1220, 900)
         self.set_size_request(750, 600)
-        self.store = Store()
-        self.jobs = Jobs(GLib.idle_add, self.notify_job)
+        self.store = store or Store()
+        self.jobs = Jobs(GLib.idle_add, self.notify_job, self.store)
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.connect("destroy", self.close_worker)
         self.connected = False
@@ -182,7 +182,7 @@ class Browser(Gtk.Window):
                 capabilities = {entry["requires"] for entry in manifest["modes"].values()}
         except (LaunchError, OSError) as exc:
             self.notice(str(exc))
-            return
+            return False
         self.library.hide()
         self.identity = identity
         if self.view is not None:
@@ -211,6 +211,7 @@ class Browser(Gtk.Window):
         self.layout.pack_start(view, True, True, 0)
         view.show()
         view.load_html(html, None)
+        return True
 
     @staticmethod
     def policy(view, decision, kind):

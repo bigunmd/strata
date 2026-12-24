@@ -131,40 +131,54 @@ class Library(Gtk.ScrolledWindow):
         dialog.connect("response", selected)
         dialog.show_all()
 
-    def confirm(self, question, description, action, accept):
+    def confirm(self, question, description, action, accept, done=None):
         dialog = Gtk.MessageDialog(transient_for=self.window, modal=True, text=question,
                                    secondary_text=description, message_type=Gtk.MessageType.QUESTION)
         dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, action, Gtk.ResponseType.ACCEPT)
+        dialog.set_destroy_with_parent(True)
         dialog.set_default_response(Gtk.ResponseType.CANCEL)
 
         def respond(widget, response):
-            widget.destroy()
+            status = "cancelled"
             if response == Gtk.ResponseType.ACCEPT:
                 try:
-                    accept()
+                    status = accept()
                 except (LaunchError, OSError) as exc:
+                    status = "failed"
                     self.window.notice(str(exc))
+            if done:
+                dialog.disconnect(cancel)
+                done(status)
+            widget.destroy()
 
+        if done:
+            cancel = dialog.connect("destroy", lambda _: done("cancelled"))
         dialog.connect("response", respond)
         dialog.show_all()
 
     def review(self, path):
         try:
-            candidate = self.store.inspect(path)
-            app = candidate.manifest
-            grants = sorted({mode["requires"].upper() for mode in app["modes"].values()})
-            text = (f"Version {app['version']}   ·   {native_target()}\n"
-                    f"Verified local publisher   ·   {candidate.publisher}\n\n"
-                    f"Optional permissions: {', '.join(grants)}. Installation grants none.\n"
-                    "Native programs run as your Linux user without an OS sandbox.")
-
-            def install():
-                self.store.install(candidate, REGISTRY["apps"])
-                self.refresh(f"{app['title']} installed. Select Open to start.")
-
-            self.confirm(f"Install {app['title']}?", text, "Install", install)
+            self.review_candidate(self.store.inspect(path))
         except (LaunchError, OSError) as exc:
             self.window.notice(str(exc))
+
+    def review_candidate(self, candidate, *, origin=None, done=None):
+        app = candidate.manifest
+        grants = sorted({mode["requires"].upper() for mode in app["modes"].values()})
+        source = f"From {origin}\n" if origin else ""
+        text = (f"Version {app['version']}   ·   {native_target()}\n"
+                f"Verified local publisher   ·   {candidate.publisher}\n"
+                f"{source}\nOptional permissions: {', '.join(grants)}. Installation grants none.\n"
+                "Native programs run as your Linux user without an OS sandbox.")
+
+        def install():
+            self.store.install(candidate, REGISTRY["apps"])
+            self.refresh(f"{app['title']} installed. Select Open to start.")
+            if origin:
+                return "opened" if self.window.open_app(app["id"]) else "failed"
+
+        action = "Install and open" if origin else "Install"
+        self.confirm(f"Install {app['title']}?", text, action, install, done)
 
     def remove(self, app):
         key = app.manifest["id"]

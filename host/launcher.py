@@ -60,22 +60,24 @@ def _stream(binary, payload, progress):
 
 
 def launch(app_id, payload, allow_cpu=False, *, allow_gpu=False, mode=None, progress=None,
-           identity=None):
+           identity=None, store=None):
     try:
         if app_id in REGISTRY["apps"]:
             _, manifest = package(app_id)
             return _launch(manifest, None, payload, allow_cpu, allow_gpu, mode, progress)
-        with Store().use(app_id) as installed:
+        store = store or Store()
+        with store.use(app_id) as installed:
             if identity is not None and installed.identity != identity:
                 raise LaunchError("Installed app changed. Reopen it before granting access.")
-            return _launch(installed.manifest, installed, payload, allow_cpu, allow_gpu, mode, progress)
+            return _launch(installed.manifest, installed, payload, allow_cpu, allow_gpu, mode, progress,
+                           store.apps)
     except subprocess.TimeoutExpired as exc:
         raise LaunchError("Process timed out.") from exc
     except OSError as exc:
         raise LaunchError(f"Launch failed: {exc}") from exc
 
 
-def _launch(manifest, installed, payload, allow_cpu, allow_gpu, mode, progress):
+def _launch(manifest, installed, payload, allow_cpu, allow_gpu, mode, progress, apps=None):
     target = native_target()
     if target not in ADAPTERS:
         raise LaunchError(f"No runtime adapter for {target}.")
@@ -105,7 +107,7 @@ def _launch(manifest, installed, payload, allow_cpu, allow_gpu, mode, progress):
         raise LaunchError(ERRORS.get(check.returncode, "Runtime failed."))
     if installed:
         # Use a fixed filename in a private directory, only after Rattle approval.
-        with tempfile.TemporaryDirectory(prefix="strata-", dir=Store().apps) as folder:
+        with tempfile.TemporaryDirectory(prefix="strata-", dir=apps) as folder:
             executable = Path(folder) / "program"
             executable.write_bytes(installed.files[f"bin/{target}/{binary.name}"])
             executable.chmod(0o500)

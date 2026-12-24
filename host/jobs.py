@@ -7,7 +7,8 @@ from .launcher import launch
 
 
 class Jobs:
-    def __init__(self, dispatch, notify):
+    def __init__(self, dispatch, notify, store=None):
+        self.store = store
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.dispatch = dispatch
         self.notify = notify
@@ -32,7 +33,7 @@ class Jobs:
 
         def execute():
             result = launch(app_id, payload.encode(), cpu, allow_gpu=gpu, mode=mode, progress=progress,
-                            identity=identity)
+                            identity=identity, store=self.store)
             if result.returncode:
                 reason = result.stderr.decode(errors="replace").strip()
                 return {"error": reason or f"Native process exited with {result.returncode}."}
