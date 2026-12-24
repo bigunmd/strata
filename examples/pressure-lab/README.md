@@ -1,10 +1,16 @@
 # Pressure Lab
 
-Build independently with `make publisher` once and `make package`. In `make browser`, [install the signed package](../../docs/packages.md) from `dist/pressure-lab-1.0.0.strata`. Open it in the app library or use `strata://pressure-lab` after installation. The initial simulation runs in a JavaScript Web Worker with no native grants. Adjust either well, the grid or the step count. Run one row or enable **Native CPU** and **Native GPU** in the trusted toolbar and choose **Compare available modes**. Each comparison runs sequentially, starting with Web. Changing an input clears measurements.
+Build independently with `make publisher` once and `make package`. In `make browser`, [install the signed package](../../docs/packages.md) from `dist/pressure-lab-1.1.0.strata`. Open it in the app library or use `strata://pressure-lab` after installation. With no save, the initial simulation runs in a JavaScript Web Worker with no native grants. Adjust either well, the grid or the step count. Run one row or enable **Native CPU** and **Native GPU** in the trusted toolbar and choose **Compare available modes**. Each comparison runs sequentially, starting with Web. Changing an input clears measurements.
 
 Hover over the map for pressure in bar. The timeline replays sixteen measured snapshots. The initial frame is illustrative. Intermediate images are quantized to 160 × 80, the final field uses every computed cell. Playback does not delay the solver.
 
 To test reattachment, select 1024 × 512 and 16,384 steps, start **CPU · 1 thread**, and close the tab with **×** while it runs. The browser shows the job ID and progress. Click **Reopen Pressure Lab**. The job continues without another launch, even though the switches reset. Restored jobs show host time marked with an asterisk and no speed ratio. The window must stay open.
+
+## Save a scenario
+
+Choose **Save scenario** to replace the single save with the current grid, step count and well pressures. Wait for **Saved**. Change a slider and choose **Load** to restore it, or quit Strata, restart with the same profile and open Pressure Lab. A valid save restores automatically without starting a calculation or granting permissions. Within a live window a retained native job takes priority until you choose **Load**.
+
+A completed run caches one 160 × 80 preview. Only matching settings show **Cached preview**. Run again for measurements and a full field. [Clear cache](../../docs/packages.md#app-storage) in the library keeps the scenario. Invalid saves leave controls unchanged.
 
 ## Model
 

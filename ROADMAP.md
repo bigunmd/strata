@@ -17,11 +17,13 @@ The [Python host](host/launcher.py) verifies the package and starts the approved
 
 ## First user priority: storage and permissions
 
-- [ ] Show package, saved data and cache sizes separately per app, alongside limits and grants. Clearing cache preserves saves. Revoking CPU or GPU blocks the next matching launch.
+- [x] Show package, saved data, cache, limits and exact total bytes per installed app in the [library](browser/library.py). [Clear cache without losing saves](examples/pressure-lab/tests/browser_saves.py).
+- [x] Scope the [storage API](docs/packages.md#app-storage) by profile, publisher and app. [Test](examples/pressure-lab/tests/test_storage.py) quota enforcement and failed replacements.
+- [x] [Restart Pressure Lab](examples/pressure-lab/tests/browser_saves.py) with saved grid, steps and well pressures. Keep native grants off and measurements empty.
+- [x] Preview removal sizes and keep saved data by default. [Test cancellation, deletion and recovery](examples/pressure-lab/tests/browser_saves.py) after reinstall by the same publisher.
+- [ ] Export and import only through user-selected files. Invalid imports leave the current scenario intact.
+- [ ] Show grants alongside storage on the app card. Revoking CPU or GPU blocks the next matching launch.
 - [ ] Test a permissions flow alongside the current toolbar design. Explain CPU and GPU needs at install time. Ask on first use, with one comparison prompt and separate choices for each capability. Try one-time and session grants, keep Web available after denial, manage grants on the app card and ask again after a package change.
-- [ ] Add app-scoped storage APIs. Reject writes over quota without damaging the previous save. Label which limits apply only to API calls.
-- [ ] Save a Pressure Lab scenario. After a browser restart, restore grid, steps and well pressures with native grants off. Export and import only through user-selected files. Invalid imports leave the current scenario intact.
-- [ ] Preview removal sizes and keep saved data by default. Test cancellation, explicit deletion and recovery after reinstall by the same publisher. Never restore permissions.
 
 ## Jobs and isolation
 

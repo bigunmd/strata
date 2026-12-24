@@ -50,12 +50,16 @@ This private host-to-runtime format is independent of the package format and app
 | 72 / 73 | Invalid target / ambiguous match |
 | 74 | Runtime I/O failure |
 
-Older running hosts still send a three-byte header (app protocol 1 or 2, requested capability, individual grant) and payload. [The compatibility reader](../runtime/src/main.rt) returns status only, including 65 for either denied capability. New hosts always send frame 3 and never retry a refusal with the older format. Existing packages need no rebuild. Restart an older host to use the new selection policy.
+Older running hosts still send a three-byte header (app protocol 1 or 2, requested capability, individual grant) and payload. [The compatibility reader](../runtime/src/main.rt) returns status only, including 65 for either denied capability. New hosts send frame 3 for launch decisions and never retry a refusal with the older format. Existing packages need no rebuild. Restart an older host to use the new selection policy.
 
 See the [wire tests](../tests/test_runtime_frame.py) and [host behavior tests](../tests/test_module_choice.py).
+
+### Storage frame 4
+
+The host submits `[4, slot, length_lo, length_mid, length_hi]` followed by EOF. The little-endian 24-bit length counts the UTF-8 bytes of a complete replacement. [Rattle](../runtime/src/storage.rt) returns the three-byte little-endian limit on success, status 64 for malformed input, or 75 for an oversized record. A zero-length query gives the limit for the library. Slot 1 stores data (65,536 bytes) and slot 2 stores cache (262,144 bytes). The [adapter](../host/storage.py) owns all file access. A storage decision cannot launch an app.
 
 ## Lifetime and isolation
 
 The browser window retains the latest v2 job per app in memory and accepts one active v2 job at a time. Closing a tab destroys its WebKit view and resets grants for future launches. A running native job keeps its original authorization. Reopening retrieves the same ID, inputs, progress and result. In a comparison only the currently executing native job survives tab closure. The tab owns the Web Worker and remaining comparison queue. Closing the whole window discards the session, and Python may wait for an already running subprocess to finish. There is no durable job store.
 
-The executable and local app files must be trusted. This is a launch policy, with no OS sandbox, syscall restrictions, resource quotas or device isolation. A GPU grant authorizes a CUDA helper that also runs host code. Direct execution outside Strata bypasses the gate. Only trusted local files and the [loopback demo](packages.md#try-local-links) are supported.
+The executable and local app files must be trusted. This is a launch policy, with no OS sandbox, syscall restrictions, process resource quotas or device isolation. A GPU grant authorizes a CUDA helper that also runs host code. Direct execution outside Strata bypasses the gate. Only trusted local files and the [loopback demo](packages.md#try-local-links) are supported.

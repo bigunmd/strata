@@ -4,7 +4,15 @@
 
 Open **App library → Install package…**, choose a local `.strata` file, and select **Review package**. Confirm the app name, version, local publisher fingerprint, target and possible native permissions. **Install** saves a copy. **Open** loads its web UI without native grants. Only the native toolbar can grant CPU or GPU execution.
 
-**App library → Remove** asks for confirmation. Wait for any native job to finish first. Removal deletes this profile's installed copy and clears the last result in this window. It leaves the original file and the publisher trust record intact. Reinstall from that file without restarting the browser. There is no in-place update or automatic replacement.
+**App library → Remove** asks for confirmation. Wait for any native job to finish first. Review the sizes before removing the installed copy, cache and last job result. Saved data stays by default. **Also delete saved data** requires a second confirmation. The original file and publisher trust record stay intact. Reinstall the same app ID from the same publisher to regain access to saved data with fresh permissions. There is no in-place update.
+
+## App storage
+
+**App library** counts the installed archive and two records by file length. Hover over each size for exact bytes. The total excludes filesystem overhead, temporary files, browser resources and driver caches. **Clear cache** leaves saved data intact.
+
+- Protocol 2 apps can use storage when the ready reply includes `storageAPI: 1`. Send `{"type":"storage","id":1,"op":"get","slot":"data"}` through the existing bridge. Use a positive 31-bit request ID, choose `data` (64 KiB) or `cache` (256 KiB), and use `put` with a string `value` to replace that record. The `storage` reply contains the same ID and a value (text or null for reads, byte count for writes) or an error.
+- The [host](../host/storage.py) rechecks the installed package against the tab, then derives the location from the profile, full publisher key fingerprint and app ID. Versions share records. Apps cannot supply paths. Each successful write replaces one UTF-8 record atomically. Concurrent writers should expect the last replacement to win.
+- [Rattle](runtime.md#storage-frame-4) checks the encoded length before each write. These quotas cover the API only. Native programs can still access files directly with the user's OS permissions.
 
 ## Build a local example
 
@@ -16,7 +24,7 @@ make package        # build the example separately from the browser
 make browser        # no example package is preinstalled
 ```
 
-The output is `dist/pressure-lab-1.0.0.strata`. An identical rebuild reuses the file. For changed contents, bump the app version or choose a new output directory. The general packing command for an already built app is:
+The output is `dist/pressure-lab-1.1.0.strata`. An identical rebuild reuses the file. For changed contents, bump the app version or choose a new output directory. The general packing command for an already built app is:
 
 ```sh
 .toolchain/uv-dist/bin/uv run --locked --offline python -m scripts.package \

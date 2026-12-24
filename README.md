@@ -51,7 +51,7 @@ make test-browser
 
 Build Pressure Lab with `make publisher` once and `make package`. Run `make serve` for two [demo libraries](docs/packages.md#try-local-links) on localhost. Try [Open](http://localhost:8787/pressure-lab) or [Install](http://localhost:8788/pressure-lab). Stop with `make stop-server`.
 
-For the regular library, choose **Install package…** in `make browser` and select `dist/pressure-lab-1.0.0.strata`. [Pore Volume](examples/pore-volume/README.md) remains bundled.
+For the regular library, choose **Install package…** in `make browser` and select `dist/pressure-lab-1.1.0.strata`. Try **Save scenario** and check [storage usage](docs/packages.md#app-storage) in **App library**. [Pore Volume](examples/pore-volume/README.md) remains bundled.
 
 | Target | Status |
 | --- | --- |
