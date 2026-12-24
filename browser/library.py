@@ -9,6 +9,7 @@ from host.access import Access
 from .permissions import describe, isolation_notice
 from host.storage import Storage, quota
 from host.recovery import Recovery
+from host.key_policy import KeyPolicy
 from .data import DataControls
 from .releases import Releases
 
@@ -132,6 +133,10 @@ class Library(Gtk.ScrolledWindow):
         if active:
             detail += "   ·   Job running"
         info.add(label(detail, "hint"))
+        if app and app.cert:
+            signer = label(app.signing, "hint")
+            signer.set_tooltip_text(f"Publisher: {app.publisher_id}\nRelease key pair: {app.cert.fingerprint}")
+            info.add(signer)
         row.pack_start(info, True, True, 0)
         if app:
             remove = button("Remove", lambda: self.remove(app), "remove")
@@ -300,12 +305,17 @@ class Library(Gtk.ScrolledWindow):
 
     def review(self, path):
         try:
-            self.review_candidate(self.store.inspect(path))
+            candidate = self.store.inspect(path)
+            if candidate.cert and self.store.path(candidate.manifest["id"]).exists():
+                self.releases.review(candidate, path.name)
+            else:
+                self.review_candidate(candidate)
         except (LaunchError, OSError) as exc:
             self.window.notice(str(exc))
 
     def review_candidate(self, candidate, *, origin=None, done=None):
         app = candidate.manifest
+        rotation = candidate.cert and KeyPolicy(self.store, candidate).inspect(candidate)
         access = describe(Access(app))
         modes = "\n".join(access.values())
         source = f"From {origin}\n" if origin else ""
@@ -317,13 +327,23 @@ class Library(Gtk.ScrolledWindow):
                 "Installation grants no native access. You choose when to allow execution.\n"
                 + isolation_notice("gpu" in access))
 
+        if candidate.cert:
+            text += f"\n\n{candidate.signing}\nRelease keys: {candidate.cert.fingerprint}"
+        if rotation:
+            text += "\nThis approves newer signing keys for this app and retires earlier generations."
+
         def install():
-            self.store.install(candidate, REGISTRY["apps"])
+            if rotation:
+                self.store.install(candidate, REGISTRY["apps"], approval=candidate.identity)
+            else:
+                self.store.install(candidate, REGISTRY["apps"])
             self.refresh(f"{app['title']} installed. Select Open to start.")
             if origin:
                 return "opened" if self.window.open_app(app["id"]) else "failed"
 
         action = "Install and open" if origin else "Install"
+        if rotation:
+            action = "Approve keys and install"
         self.confirm(f"Install {app['title']}?", text, action, install, done)
 
     def remove(self, app):

@@ -125,6 +125,9 @@ class Releases:
             self.window.notice(f"{manifest['title']} {version} is up to date.\n{source}")
             return
 
+        if previous.cert and candidate.cert.generation > previous.cert.generation:
+            return self.rotate(previous, instance, candidate, source, finish)
+
         recovery = Recovery(self.store, previous)
         reset = needs_reset(candidate, recovery.storage.read("data"))
         if reset:
@@ -140,7 +143,7 @@ class Releases:
         channel = manifest.get("updates", "No update channel")
         details = (f"Version {old} → {version}   ·   {len(candidate.raw):,} bytes\n"
                    f"App ID: {key}   ·   Verified publisher: {candidate.publisher}\n"
-                   f"From {source}\nFuture updates: {channel}\n\n{requested}\n\n"
+                   f"{candidate.signing}\nFrom {source}\nFuture updates: {channel}\n\n{requested}\n\n"
                    "All tabs of this app will close. Save your edits first. "
                    f"Native grants reset.\n\n{handling}\n{backup}\n"
                    + isolation_notice("gpu" in modes))
@@ -157,6 +160,38 @@ class Releases:
 
         self.library.confirm(f"Update {previous.manifest['title']}?", details,
                              "Update and start empty" if reset else "Update", commit, finish)
+
+    def rotate(self, previous, instance, candidate, source, finish):
+        key = previous.manifest["id"]
+        old, new = previous.cert, candidate.cert
+
+        def fingerprint(cert):
+            value = cert.fingerprint
+            return value[:32] + "\n" + value[32:]
+
+        details = (f"{key}   ·   Publisher {candidate.publisher}\n{source}\n\n"
+                   f"Verified by Ed25519 + ML-DSA-65\n"
+                   f"Current keys · generation {old.generation}\n{fingerprint(old)}\n\n"
+                   f"New keys · generation {new.generation}\n{fingerprint(new)}\n\n"
+                   "The publisher authorized these new keys. App files, version and saved data "
+                   "are unchanged. This app's tabs close and native grants reset. "
+                   "Earlier signing keys will be rejected for this app, including after reinstall.")
+        if Recovery(self.store, previous).size():
+            details += ("\n\nApproving removes the old recovery copy and its save. "
+                        "Cancel and export any needed data first.")
+
+        def commit():
+            require(self.window.jobs.active != key and not self.window.writes,
+                    "Wait for the current job or save to finish before changing keys.")
+            self.store.rotate(key, previous.identity, instance, candidate, approval=candidate.identity)
+            self.window.jobs.forget(key)
+            self.window.tasks.render()
+            self.window.home()
+            self.library.refresh(f"Signing keys changed to generation {new.generation}. Native access reset.")
+            return "updated"
+
+        self.library.confirm(f"Change signing keys for {previous.manifest['title']}?",
+                             details, "Approve new keys", commit, finish)
 
     def restore(self, app, instance):
         key = app.manifest["id"]
