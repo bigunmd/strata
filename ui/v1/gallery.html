@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Strata UI kit</title>
+<style>
+/* theme */
+main { max-width:1100px; margin:auto; padding:32px 5% }
+header { display:flex; gap:16px; align-items:center; margin-bottom:32px }
+section { margin-bottom:30px }
+#palette { display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:12px }
+#palette button { text-align:left; background:var(--surface); padding:0; border:1px solid var(--line); overflow:hidden }
+#palette button:hover, #palette button[aria-pressed=true] { border-color:var(--action); box-shadow:0 0 0 1px var(--action) }
+#palette i { display:block; height:78px; border-bottom:1px solid var(--line) }
+#palette span { display:block; padding:10px 12px 0; text-transform:capitalize }
+#palette code { display:block; color:var(--muted); font-size:13px; padding:3px 12px 12px }
+#token { display:block; margin-top:14px; color:var(--hover); font:14px monospace }
+article { background:var(--surface); border-radius:var(--panel); padding:24px; border:1px solid var(--line);
+          display:grid; gap:32px; grid-template-columns:1fr 1fr }
+#sample { margin:12px 0; font-size:var(--display); line-height:1.15; font-weight:900; letter-spacing:-.03em }
+input { display:block; width:100%; margin:8px 0 16px }
+.buttons { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+#feedback { display:block; margin-top:12px }
+@media(max-width:680px) { article { grid-template-columns:1fr } }
+</style>
+<body class="strata">
+<main>
+<header><svg width="54" height="54" viewBox="0 0 452 452" aria-hidden="true">
+<!-- mark -->
+</svg>
+<div><h1>Strata UI kit</h1><p>Version 1 · Desktop and WebKit</p></div></header>
+<section><h2>Color palette</h2>
+<div id="palette"></div>
+<output id="token" aria-live="polite"></output></section>
+<article>
+<div><h2>Typography</h2><p class="caption">Lato · system sans serif fallback</p>
+<div id="sample">App library</div><p>Install signed apps from a file or link. You control native access.</p>
+<p style="margin-top:20px" class="caption">Display 30 · Title 19 · Body 15 · Caption 13</p></div>
+<div><h2>Controls</h2>
+<form><label class="caption">Sample app name<input value="Pore Volume" maxlength="40"></label>
+<div class="buttons"><button class="primary">Apply</button><button type="reset">Reset</button>
+<button disabled>Disabled</button></div><output id="feedback" aria-live="polite"></output></form></div>
+</article>
+</main>
+<script>
+const palette = document.querySelector('#palette'), token = document.querySelector('#token');
+for(const name of ['rail','mint','aqua','action','canvas','ink','muted','danger']) {
+    const color = getComputedStyle(document.documentElement).getPropertyValue('--'+name).trim();
+    const item = document.createElement('button');
+    item.innerHTML = '<i></i><span>'+name+'</span><code>'+color.toUpperCase()+'</code>';
+    item.querySelector('i').style.background = color;
+    item.onclick = () => {
+        for(const other of palette.children) other.setAttribute('aria-pressed',String(other===item));
+        token.textContent = '--'+name+': '+color+';';
+    };
+    palette.append(item);
+}
+palette.children[3].click();
+const form=document.querySelector('form'), feedback=document.querySelector('#feedback');
+form.onsubmit=event=>{
+    event.preventDefault();
+    const value=form.querySelector('input').value.trim();
+    feedback.className=value?'success':'error';
+    feedback.textContent=value?'Preview updated.':'Enter an app name.';
+    if(value) document.querySelector('#sample').textContent=value;
+};
+form.onreset=()=>{
+    document.querySelector('#sample').textContent='App library';
+    feedback.textContent='';
+};
+</script>
+</body></html>

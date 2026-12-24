@@ -1,0 +1,30 @@
+:root {
+  --rail: #071b36;
+  --rail-hover: #183753;
+  --rail-ink: #d3e2ef;
+  --mint: #76fbb5;
+  --aqua: #08dfbe;
+  --canvas: #f3f6f9;
+  --surface: #ffffff;
+  --ink: #132d46;
+  --muted: #4a6377;
+  --line: #d6e1e9;
+  --subtle: #eaf0f5;
+  --action: #027366;
+  --hover: #03594e;
+  --tint: #def5ed;
+  --focus: #0363b6;
+  --danger: #ac342e;
+  --danger-tint: #fce9e7;
+  --font: Lato, sans-serif;
+  --small: 13px;
+  --body: 15px;
+  --title: 19px;
+  --display: 30px;
+  --unit: 4px;
+  --gap: 8px;
+  --pad: 16px;
+  --inset: 20px;
+  --radius: 9px;
+  --panel: 14px;
+}

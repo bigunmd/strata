@@ -9,7 +9,7 @@ ECHO := $(BIN)/echo
 # Upstream stage 0 shares generated mounts and the AnTT cache.
 .NOTPARALLEL:
 .PHONY: all python-env setup runtime pore-volume echo demo test
-all: runtime pore-volume
+all: runtime pore-volume ui
 setup: python-env setup-native
 
 .PHONY: setup-native
@@ -101,3 +101,21 @@ docs-serve:
 .PHONY: release-demo
 release-demo: all python-env
 	$(PY) -m scripts.release_demo
+
+.PHONY: ui
+ui: build/ui/gtk.css build/ui/index.html
+build/ui/gtk.css: ui/v1/tokens.css ui/v1/gtk.css.in ui/v1/compile.awk
+	@mkdir -p $(@D)
+	awk -f ui/v1/compile.awk $(word 1,$^) $(word 2,$^) >$@.tmp
+	mv $@.tmp $@
+
+build/ui/index.html: ui/v1/gallery.html ui/v1/tokens.css ui/v1/web.css assets/strata.svg
+	@mkdir -p $(@D)
+	@sed '1d;$$d' assets/strata.svg > $(@D)/mark.svg
+	@sed -e '/\/\* theme \*\//r ui/v1/tokens.css' -e '/\/\* theme \*\//r ui/v1/web.css' \
+	    -e '/<!-- mark -->/r build/ui/mark.svg' $< > $@.tmp
+	mv $@.tmp $@
+
+.PHONY: ui-bundle
+ui-bundle: ui
+	zip -qj -FS build/strata-ui-v1.zip ui/v1/tokens.css ui/v1/web.css build/ui/gtk.css build/ui/index.html ui/v1/README.md assets/strata.svg LICENSE

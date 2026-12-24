@@ -41,6 +41,7 @@ class Prompt(Gtk.MessageDialog):
                          message_type=Gtk.MessageType.QUESTION, text=title,
                          secondary_text=purpose + "\n\n" + isolation_notice(
                              any(tab.access.modes[mode] == "gpu" for mode in modes)))
+        self.set_name("consent")
         self.set_title("Strata Browser · Native access")
         self.owner = tab
         self.view = tab.view

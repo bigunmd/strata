@@ -16,39 +16,6 @@ from .data import DataControls
 from .releases import Releases
 
 
-STYLE = b"""
-#library {background: #f2f6f8;}
-#library label {color: #19384b;}
-#library button label {color: inherit;}
-#library #headline {font-size: 28px; font-weight: bold;}
-#library #hint {font-size: 14px; color: #496878;}
-#library #section {color: #496878; font-size: 12px; font-weight: bold; letter-spacing: 1px;}
-#library #card {background: white; border: 1px solid #dbe6eb; border-radius: 14px; padding: 20px;}
-#library #name {font-size: 17px; font-weight: bold;}
-#library #badge {background: #e0f3f0; color: #08776d; border-radius: 12px; font-weight: bold; font-size: 20px;}
-#library button {background: #e8f1f4; color: #23495d; border: none;
-                 border-radius: 9px; padding: 10px 20px; font-weight: bold;
-                 text-shadow: none; box-shadow: none;}
-#library button:hover {background: #d4e6ec;}
-#library #install {background: #08776d; color: white;}
-#library #install:hover {background: #05635c;}
-#library #remove {background: transparent; color: #9d453d;}
-#library #remove:hover {background: #ffece6;}
-#library #remove:disabled {color: #8799a0;}
-#library #capacity {background: #f0f6f7; border-radius: 9px; padding: 12px 16px;}
-#library #measure {font-weight: bold; color: #19384b; font-size: 15px;}
-#library #total {font-weight: bold; color: #08776d; font-size: 15px;}
-#library #clear {padding: 8px 12px; background: white; color: #12665f;}
-#library #clear:disabled {background: transparent; color: #75868e;}
-#library #folder-title {font-size: 13px; font-weight: bold; color: #496878;}
-#library #folder-path {font-size: 13px; color: #23495d;}
-#library #files {background: #eaf5f3; color: #096b62; padding: 8px 9px;}
-#library #files:hover {background: #d8efec;}
-#library #files:disabled {background: #f4f6f7; color: #77888d;}
-#library #message {color: #08776d; font-weight: bold;}
-"""
-
-
 def size(n):
     if n < 1024:
         return f"{n} B"
@@ -73,11 +40,12 @@ class Library(Gtk.ScrolledWindow):
         self.window = window
         self.store = window.store
         self.releases = Releases(self)
+        self.expanded = set()
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         self.column.set_margin_start(52)
         self.column.set_margin_end(52)
-        self.column.set_margin_top(44)
+        self.column.set_margin_top(30)
         self.column.set_margin_bottom(32)
         self.add(self.column)
 
@@ -97,11 +65,11 @@ class Library(Gtk.ScrolledWindow):
         heading.add(self.link_button)
         heading.add(self.install_button)
         self.column.add(heading)
-        self.column.add(label("Install trusted, signed apps from a file or HTTPS link. Native access is optional and starts off.", "hint"))
+        self.column.add(label("Install signed apps from a file or link. You control native access.", "hint"))
         if message:
             self.column.add(label(message, "message"))
-        self.column.add(label("INSTALLED", "section"))
         paths = sorted(self.store.apps.glob("*.strata"))
+        self.column.add(label(f"INSTALLED   /   {len(paths)}", "section"))
         if not paths:
             self.column.add(label("No installed apps yet. Use Install package to add your first app.", "card"))
         for path in paths:
@@ -125,6 +93,7 @@ class Library(Gtk.ScrolledWindow):
         card.add(row)
         badge = Gtk.Label(label="".join(word[0] for word in title.split()[:2]).upper(), name="badge")
         badge.set_size_request(52, 52)
+        badge.set_valign(Gtk.Align.CENTER)
         row.add(badge)
         info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, valign=Gtk.Align.CENTER)
         info.add(label(title, "name"))
@@ -173,14 +142,16 @@ class Library(Gtk.ScrolledWindow):
             self.open_buttons[key] = fresh if self.window.new_tab else resume
         else:
             self.open_buttons[key] = fresh
-        if self.window.new_tab:
+        if self.window.new_tab or not (tabs or job):
             fresh.set_name("install")
         row.add(fresh)
         if app:
             try:
                 usage = Storage(self.store.root, app).usage()
                 backup = Recovery(self.store, app).size()
-                card.add(self.capacity(app, active, usage, backup))
+                details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+                details.set_margin_top(12)
+                details.add(self.capacity(app, active, usage, backup))
                 if backup:
                     recovery = Gtk.Box(spacing=8)
                     recovery.pack_start(label(f"Recovery copy  ·  {size(backup)}  ·  Previous version and save",
@@ -201,7 +172,16 @@ class Library(Gtk.ScrolledWindow):
                 card.add(label("Storage unavailable. Reconnect the original drive, check the profile "
                                "and runtime, then refresh.", "hint"))
             self.data_controls[key] = DataControls(self, app, active, usage)
-            card.add(self.data_controls[key])
+            if usage:
+                details.add(self.data_controls[key])
+                fold = Gtk.Expander(label=f"Storage and files   ·   {usage.total + backup:,} B")
+                fold.add(details)
+                fold.set_expanded(key in self.expanded)
+                fold.connect("notify::expanded", lambda item, _:
+                             (self.expanded.add if item.get_expanded() else self.expanded.discard)(key))
+                card.add(fold)
+            else:
+                card.add(self.data_controls[key])
         grants = Gtk.Box(spacing=12)
         grants.add(label("Native access", "folder-title"))
         for cap in sorted(set(Access(manifest).modes.values())):
@@ -287,7 +267,10 @@ class Library(Gtk.ScrolledWindow):
     def confirm(self, question, description, action, accept, done=None, option=None, *, consent=None):
         dialog = Gtk.MessageDialog(transient_for=self.window, modal=True, text=question,
                                    secondary_text=description, message_type=Gtk.MessageType.QUESTION)
+        dialog.set_name("consent")
         dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, action, Gtk.ResponseType.ACCEPT)
+        if action.startswith(("Install", "Approve", "Update")):
+            dialog.get_widget_for_response(Gtk.ResponseType.ACCEPT).set_name("install")
         if option is not None:
             dialog.get_message_area().add(option)
         if consent is not None:

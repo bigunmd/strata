@@ -1,0 +1,27 @@
+/* Local apps can embed this file after tokens.css. The host never injects styles. */
+.strata {
+  margin: 0; color: var(--ink); background: var(--canvas);
+  font: var(--body)/1.5 var(--font);
+}
+.strata * { box-sizing: border-box }
+.strata h1 { font-size: var(--display); margin: 0; font-weight: 900; letter-spacing: -.025em }
+.strata h2 { font-size: var(--title); margin: 0 0 var(--pad) }
+.strata p { color: var(--muted); margin: 0 }
+.strata button, .strata input {
+  font: inherit; border-radius: var(--radius); padding: 10px var(--pad); min-height: 44px;
+}
+.strata input { border: 1px solid var(--muted); color: var(--ink); background: var(--surface); min-width: 0 }
+.strata button {
+  background: var(--subtle); color: var(--ink); font-weight: bold; cursor: pointer; border: 0;
+}
+.strata button:hover { background: var(--line) }
+.strata button.primary { background: var(--action); color: var(--surface) }
+.strata button.primary:hover { background: var(--hover) }
+.strata button:disabled { color: var(--muted); background: var(--subtle); cursor: default }
+.strata :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px }
+.strata .caption { color: var(--muted); font-size: var(--small); font-weight: bold }
+.strata .error { color: var(--danger) }
+.strata .success { color: var(--action) }
+@media (prefers-reduced-motion: no-preference) {
+  .strata button { transition: background-color 120ms ease }
+}

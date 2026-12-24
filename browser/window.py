@@ -13,10 +13,10 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, WebKit2
 from host.jobs import Jobs, LIVE
 from host.packages import Store
 from host.launcher import LaunchError, REGISTRY, ROOT, package
-from .library import Library, STYLE
-from .strip import Strip, Header, icon_button, STYLE as STRIP_STYLE
+from .library import Library
+from .strip import Strip, Header, icon_button
 from .tab import Tab
-from .tasks import Tasks, STYLE as TASK_STYLE
+from .tasks import Tasks
 
 
 class Browser(Gtk.Window):
@@ -38,7 +38,7 @@ class Browser(Gtk.Window):
         self.writes = 0
         self.new_tab = False
         style = Gtk.CssProvider()
-        style.load_from_data(STRIP_STYLE + STYLE + TASK_STYLE)
+        style.load_from_path(str(ROOT / "build/ui/gtk.css"))
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style, 600)
         self.layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.add(self.layout)

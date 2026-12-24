@@ -3,28 +3,6 @@ from collections import Counter
 
 from gi.repository import Gtk, GLib, Pango
 
-STYLE = b"""
-#tabs {background: #dbe5eb; padding: 8px 12px 0;}
-#brand {padding: 0 8px 7px 2px;}
-#tabs button, #toolbar button, #app-menu button {background: transparent; color: #294757;
-    border: none; box-shadow: none; text-shadow: none; border-radius: 9px; padding: 4px 7px;}
-#tabs button:hover, #toolbar button:hover, #app-menu button:hover {background: #cbdde4;}
-#tabs #header {border-radius: 11px 11px 0 0; background: #e7eff3; padding: 4px 5px 5px 4px;}
-#tabs #header.active {background: white;}
-#tabs #header.active #select {font-weight: bold; color: #16374b;}
-#tabs #header #select {padding-left: 12px;}
-#tabs #header #select:hover {background: #d4e4eb;}
-#tabs #header #close {padding: 3px; min-width: 22px; min-height: 22px; border-radius: 14px;}
-#tabs #header #close:hover {background: #f9dedb; color: #9b332e;}
-#toolbar {background: white; padding: 8px 16px; color: #254153;}
-#toolbar entry {background: #eff4f6; color: #18394c; border: none; border-radius: 20px; padding: 2px 14px;}
-#strata-popover {background: white;}
-#app-menu {padding: 7px;}
-#app-menu image {margin-right: 8px;}
-#app-menu button {padding: 10px 14px;}
-#app-menu button:hover {background: #e0f1f0; color: #09685e;}
-"""
-
 
 def icon_button(icon, label, callback):
     button = Gtk.Button.new_from_icon_name(icon + "-symbolic", Gtk.IconSize.MENU)

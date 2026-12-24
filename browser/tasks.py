@@ -8,24 +8,6 @@ from host.jobs import LIVE, fraction
 STATES = {"starting": "Starting", "running": "Running", "stopping": "Stopping",
           "done": "Finished", "failed": "Failed", "cancelled": "Stopped"}
 
-STYLE = b"""
-#manager {background: #ffffff; border-top: 1px solid #dce6ea; border-bottom: 1px solid #d4e2e6;
-          padding: 16px 28px;}
-#manager label {color: #466477; font-size: 14px;}
-#manager #heading {font-weight: bold; color: #16374b; font-size: 16px;}
-#manager #state {font-weight: bold; color: #077268;}
-#manager #state.interrupted {color: #a04332;}
-#manager button {background: #e8f1f4; border: none; border-radius: 8px; padding: 9px 16px;
-                 text-shadow: none; box-shadow: none;}
-#manager button label {color: #1b485b; font-weight: bold;}
-#manager #stop {background: #b3362d;}
-#manager #stop:hover {background: #932e28;}
-#manager #stop label {color: white;}
-#manager #stop:disabled {background: #bd9a96;}
-#manager progressbar trough {background: #e5eff1; border: none; min-height: 7px; border-radius: 5px;}
-#manager progressbar progress {background: #099487; border: none; min-height: 7px; border-radius: 5px;}
-"""
-
 
 class Tasks(Gtk.Window):
     def __init__(self, window):
