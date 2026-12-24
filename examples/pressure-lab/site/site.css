@@ -1,0 +1,45 @@
+* { box-sizing: border-box; }
+body {
+  margin: auto; width: min(88%, 1120px);
+  background: #f7f9f6; color: #102f3a;
+  font: 17px/1.5 "Segoe UI", Lato, system-ui, sans-serif;
+}
+header, main, footer, button, .category { display: flex; align-items: center; }
+header { height: 92px; gap: 9px; border-bottom: 1px solid #d9e3df; }
+strong { font-size: 26px; letter-spacing: -1px; }
+#library { margin-left: auto; font-size: 14px; color: #40605c; }
+#library:before { content: ""; display: inline-block; width: 8px; height: 8px;
+  background: #16a88b; margin-right: 9px; border-radius: 50%; }
+main { margin: clamp(48px, 9vh, 120px) 0; gap: 5%; }
+section { width: 46%; }
+figure { width: 49%; margin: 0; border-radius: 26px; overflow: hidden;
+  box-shadow: 0 20px 40px -22px #133d4d66; background: #10364b; }
+figure svg { display: block; width: 100%; font-weight: 600; }
+.micro, .category { font: 600 13px/1.5 Consolas, monospace; letter-spacing: 1.3px; }
+.category { gap: 12px; text-transform: uppercase; color: #096e67; }
+.category svg { margin-right: 5px; }
+h1 { font-size: clamp(39px, 5.6vw, 76px); line-height: 1.06;
+  letter-spacing: -.055em; margin: 24px 0 18px; }
+p { margin: 0 0 32px; max-width: 440px; font-size: clamp(18px, 1.6vw, 21px);
+  line-height: 1.55; color: #455e65; }
+button { font: inherit; font-weight: 700; background: #066e64; border: 0;
+  padding: 15px 24px; gap: 24px; border-radius: 12px; color: white; cursor: pointer; }
+button:hover { background: #05514b; }
+button:focus-visible { outline: 3px solid #219a92; outline-offset: 4px; }
+button:disabled { background: #607f81; cursor: wait; }
+button svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#message { font-size: 15px; margin-top: 12px; min-height: 3em; color: #496569; }
+footer { gap: 6%; align-items: start; color: #4e676c; border-top: 1px solid #d9e3df;
+  padding: 32px 0 42px; font-size: 16px; }
+footer div { flex: 1; }
+b { display: block; margin-bottom: 6px; color: #163c42; font-size: 18px; }
+@media (max-width: 800px) {
+  body { max-width: 560px; }
+  header { height: 72px; }
+  main, footer { flex-direction: column; gap: 22px; }
+  main { margin: 36px 0; }
+  section, figure { width: 100%; }
+  h1 { font-size: clamp(38px, 11vw, 60px); }
+  .category { gap: 8px; font-size: 12px; }
+  #message { min-height: 1.5em; }
+}
