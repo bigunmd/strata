@@ -25,3 +25,5 @@ Enable **CPU access** in the toolbar and select **Calculate volume**. The [sampl
 [Anthropic Rattle](https://github.com/anthropics/rattle) currently targets x86-64 Linux. This prototype uses stage 0 without program proofs. No sandbox, downloads or GPU execution. See [setup and launch protocol](docs/runtime.md).
 
 Use Conventional Branch and Conventional Commits without co-authors. See [AGENTS.md](AGENTS.md).
+
+[MIT License](LICENSE)
