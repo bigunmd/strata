@@ -10,6 +10,15 @@ def describe(access, requested=None):
     return {cap: f"Native {cap.upper()}  ·  {', '.join(labels)}" for cap, labels in groups.items()}
 
 
+def isolation_notice(gpu):
+    text = ("Use trusted apps only. The Linux sandbox limits CPU and memory, "
+            "blocks network access and hides your files.")
+    if gpu:
+        text += ("\nGPU access is limited to reviewed modules. They use the shared host "
+                 "driver without a GPU memory quota. Choose CPU or Web to avoid device access.")
+    return text
+
+
 class Prompt(Gtk.MessageDialog):
     ONCE = 1
     TAB = 2
@@ -30,8 +39,8 @@ class Prompt(Gtk.MessageDialog):
             purpose += "\nAlready allowed: " + ", ".join(sorted(c.upper() for c in known)) + "."
         super().__init__(transient_for=tab.window, modal=True, destroy_with_parent=True,
                          message_type=Gtk.MessageType.QUESTION, text=title,
-                         secondary_text=purpose + "\n\nNative programs run with your user permissions "
-                         "and can access your files. There is no OS sandbox.")
+                         secondary_text=purpose + "\n\n" + isolation_notice(
+                             any(tab.access.modes[mode] == "gpu" for mode in modes)))
         self.set_title("Strata Browser · Native access")
         self.owner = tab
         self.view = tab.view

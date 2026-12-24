@@ -22,7 +22,12 @@ class BrowserTestCase(unittest.TestCase):
         self.wait_for(lambda: self.window.prompt is not None)
         dialog = self.window.prompt
         self.assertEqual(set(dialog.options), set(expected))
-        self.assertIn("no OS sandbox", dialog.get_property("secondary-text"))
+        notice = dialog.get_property("secondary-text")
+        self.assertIn("Linux sandbox", notice)
+        self.assertIn("trusted apps only", notice)
+        if "gpu" in expected:
+            self.assertIn("shared host driver", notice)
+            self.assertIn("without a GPU memory quota", notice)
         for cap, option in dialog.options.items():
             option.set_active(cap in allowed)
         dialog.response((dialog.TAB if tab else dialog.ONCE) if allowed else Gtk.ResponseType.CANCEL)

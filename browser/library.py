@@ -6,7 +6,7 @@ from gi.repository import Gtk
 from host.launcher import LaunchError, REGISTRY, ROOT, package
 from host.targets import native_target
 from host.access import Access
-from .permissions import describe
+from .permissions import describe, isolation_notice
 from host.storage import Storage, quota
 from .data import DataControls
 
@@ -272,13 +272,14 @@ class Library(Gtk.ScrolledWindow):
 
     def review_candidate(self, candidate, *, origin=None, done=None):
         app = candidate.manifest
-        modes = "\n".join(describe(Access(app)).values())
+        access = describe(Access(app))
+        modes = "\n".join(access.values())
         source = f"From {origin}\n" if origin else ""
         text = (f"Version {app['version']}   ·   {native_target()}\n"
                 f"Verified local publisher   ·   {candidate.publisher}\n"
                 f"{source}\nOptional native calculations\n{modes}\n\n"
                 "Installation grants no native access. You choose when to allow execution.\n"
-                "Native programs run as your Linux user without an OS sandbox.")
+                + isolation_notice("gpu" in access))
 
         def install():
             self.store.install(candidate, REGISTRY["apps"])

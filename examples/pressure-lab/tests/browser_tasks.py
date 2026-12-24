@@ -1,5 +1,6 @@
 """Drive the task panel against real native processes in isolated profiles."""
 from pathlib import Path
+from unittest.mock import patch
 
 from browser.window import Browser
 from host.jobs import fraction
@@ -108,6 +109,28 @@ class TaskBrowser(BrowserTestCase):
         self.assertFalse(Path(f"/proc/{pid}").exists())
         self.assertIsNone(self.jobs.active)
         self.store.remove("pressure-lab", self.app.identity)
+
+    def test_sandbox_failure_keeps_web_available(self):
+        self.panel.open()
+        self.js("""$('width').value='256'; $('steps').value='1024'; $('steps').oninput(); 'ready'""")
+        click = "$('row-single').querySelector('button').click(); 'ok'"
+        with patch("host.linux_sandbox.SYSTEMD", "/missing-fixture/systemd-run"):
+            self.js(click)
+            self.decide("cpu", expected=("cpu",))
+            self.ready()
+        self.assertEqual(self.jobs.last["state"], "failed")
+        self.assertIn("sandbox unavailable", self.panel.detail.get_text())
+        self.assertNotIn("data", self.jobs.last)
+        self.assertFalse(self.window.access.ticket)
+        self.js("$('row-web').querySelector('button').click(); 'ok'")
+        self.ready()
+        self.assertEqual(self.js("results.web.field.length"), "32768")
+        self.assertEqual(self.jobs.sequence, 1)
+        self.js(click)
+        self.decide("cpu", expected=("cpu",))
+        self.ready()
+        self.assertEqual(self.jobs.last["state"], "done")
+        self.assertEqual(self.js("results.single.diff"), "0")
 
     def test_cuda_stop_and_restart(self):
         if not has_cuda():

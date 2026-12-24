@@ -130,7 +130,8 @@ class Tasks(Gtk.Window):
             context.add_class("interrupted")
         else:
             context.remove_class("interrupted")
-        info = job["label"]
+        profile = "Shared GPU driver" if job["device"] == "GPU" else "CPU sandbox"
+        info = f"{job['label']}  ·  {profile}"
         if live:
             if job["state"] == "stopping":
                 info += "  ·  Releasing resources"
