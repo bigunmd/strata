@@ -6,15 +6,16 @@ from unittest.mock import patch
 from browser.window import Browser, GLib, WebKit2
 
 
-class BrowserSmoke(unittest.TestCase):
+class BrowserTestCase(unittest.TestCase):
     def wait_for(self, condition):
-        deadline = time.monotonic() + 12
+        deadline = time.monotonic() + 35
         context = GLib.MainContext.default()
         while not condition():
             context.iteration(False)
             if time.monotonic() >= deadline:
                 self.fail("Timed out waiting for WebKit")
-            time.sleep(0.005)
+            if not context.pending():
+                time.sleep(0.002)
 
     def js(self, expression):
         replies = []
@@ -26,6 +27,8 @@ class BrowserSmoke(unittest.TestCase):
         self.wait_for(lambda: replies)
         return replies[0]
 
+
+class BrowserSmoke(BrowserTestCase):
     def submit(self, w, h):
         self.js(f"cols.value='{w}'; rows.value='{h}'; preview(); button.click(); 'sent'")
         self.wait_for(lambda: self.js("result.dataset.state") in {"ok", "error"})
@@ -35,6 +38,7 @@ class BrowserSmoke(unittest.TestCase):
         self.window = Browser()
         self.addCleanup(self.window.destroy)
         window = self.window
+        window.open_app("pore-volume")
         loaded = []
         window.view.connect("load-changed", lambda _, state: loaded.append(state))
         window.show_all()

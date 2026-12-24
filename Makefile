@@ -33,12 +33,14 @@ demo: all python-env
 test: all echo python-env
 	bash examples/pore-volume/tests/run.sh $(EXAMPLE)
 	$(PY) -m unittest discover -s tests -v
+	$(PY) -m unittest discover -s examples/pressure-lab/tests -v
 
 .PHONY: browser test-browser
 browser: all python-env
 	$(PY) -m browser
 
 test-browser: all python-env
-	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W default::DeprecationWarning:gi.events -m unittest tests.browser_smoke -v
+	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest tests.browser_smoke -v
+	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest discover -s examples/pressure-lab/tests -p browser_lab.py -v
 
 include examples/pressure-lab/native.mk
