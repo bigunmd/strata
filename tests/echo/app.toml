@@ -1,0 +1,6 @@
+title = "Echo"
+protocol = 1
+requires = "cpu"
+
+[variants]
+linux-x86_64 = "echo"

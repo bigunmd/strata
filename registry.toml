@@ -1,0 +1,4 @@
+home = "pore-volume"
+
+[apps]
+pore-volume = "examples/pore-volume"

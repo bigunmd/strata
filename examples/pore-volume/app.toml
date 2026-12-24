@@ -1,0 +1,6 @@
+title = "Pore Volume"
+protocol = 1
+requires = "cpu"
+
+[variants]
+linux-x86_64 = "pore-volume"

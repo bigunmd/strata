@@ -1,0 +1,64 @@
+mod grid;
+
+const MAX_CELLS: u32 = 4096;
+const INVALID: u8 = 2;
+const OVER_LIMIT: u8 = 3;
+const IO_ERROR: u8 = 4;
+
+// Positive numbers have 1..4 digits without leading zeroes.
+// Zero denotes invalid input, -1 denotes an I/O error.
+#[unconfined]
+fn dimension(delimiter: i32) -> i32 {
+    let mut value = 0i32;
+    loop {
+        let ch = core::next_byte();
+        if ch == -2 {
+            return -1;
+        }
+        if ch == delimiter && value > 0 {
+            return value;
+        }
+        if ch < 48 || ch > 57 || value >= 1000 || (value == 0 && ch == 48) {
+            return 0;
+        }
+        value = 10 * value + (ch - 48);
+    }
+}
+
+#[unconfined]
+fn print_number(value: u32) -> bool {
+    if value >= 10 && !print_number(value / 10) {
+        return false;
+    }
+    core::put_byte(48 + (value % 10) as u8)
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let width = dimension(32);
+    if width <= 0 {
+        return if width == 0 { INVALID } else { IO_ERROR };
+    }
+    let height = dimension(10);
+    if height <= 0 {
+        return if height == 0 { INVALID } else { IO_ERROR };
+    }
+    let end = core::next_byte();
+    if end == -2 {
+        return IO_ERROR;
+    }
+    if end != -1 {
+        return INVALID;
+    }
+    // Both dimensions are at most 9999. The product fits in u32.
+    let w = width as u32;
+    let h = height as u32;
+    if w * h > MAX_CELLS {
+        return OVER_LIMIT;
+    }
+    let litres = grid::pore_litres(w, h);
+    if !print_number(litres) || !core::put_byte(10) {
+        return IO_ERROR;
+    }
+    0
+}

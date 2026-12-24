@@ -1,0 +1,15 @@
+//! Synthetic rock: 1 m³ per cell, porosity in parts per thousand.
+//! The numeric porosity therefore equals the pore volume in litres.
+pub fn pore_litres(width: u32, height: u32) -> u32 {
+    let mut total = 0u32;
+    let mut y = 0u32;
+    while y < height {
+        let mut x = 0u32;
+        while x < width {
+            total += 150 + (7 * x + 11 * y) % 51;
+            x += 1;
+        }
+        y += 1;
+    }
+    total
+}

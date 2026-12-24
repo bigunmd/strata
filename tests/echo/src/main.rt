@@ -1,0 +1,12 @@
+#[unconfined]
+fn main() -> u8 {
+    loop {
+        let byte = core::next_byte();
+        if byte == -1 {
+            return 0;
+        }
+        if byte < 0 || !core::put_byte(byte as u8) {
+            return 4;
+        }
+    }
+}
