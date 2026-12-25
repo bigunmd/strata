@@ -1,6 +1,6 @@
 # Native desktop and UI kit
 
-The [Rattle desktop](../desktop/src/main.rt) runs up to three locally signed apps per profile, Pore Volume and the UI kit without Python or uv. It supports five independent app tabs plus a pinned library, a Task Manager tab and one native CPU or GPU job per window. Use `make browser` for HTTPS, key rotation, removal and reinstallation. That host still needs Python. Both paths require trusted apps.
+The [Rattle desktop](../desktop/src/main.rt) runs locally signed apps, Pore Volume and the UI kit without Python or uv. It supports five independent app tabs plus a pinned library, a Task Manager tab and one native CPU or GPU job per window. Use `make browser` for HTTPS, key rotation and save schema migration. That host still needs Python. Both paths require trusted apps.
 
 ## Run on Linux x86-64
 
@@ -28,16 +28,24 @@ Each row shows an app and tab number, mode, state, progress and elapsed wall tim
 
 ## Try a signed app
 
-1. Run `make browser-native`. **Install** suggests the local Square Lab 0.1.0 file. Choose **Review**, check the publisher and confirm. Open the app, enter **23** and choose **Save input**. Both **Run Web** and **Run Native CPU** give **529**. Only the latter prompts for CPU access.
+1. Run `make browser-native`. **Install app...** suggests the local Square Lab 0.1.0 file. Choose **Review**, check the publisher and confirm. Open the app, enter **23** and choose **Save input**. Both **Run Web** and **Run Native CPU** give **529**. Only the latter prompts for CPU access.
 2. Close all copies of the app, then select the circular arrow for **Update**. Review the suggested 0.2.0 file. Cancelling leaves the old copy intact. Accept and reopen. The saved number survives, the cache starts empty and CPU needs fresh approval.
 3. Choose **Try 42**, save and restart with the same profile. Close the tab and use the curved arrow for **Restore** to switch back to 0.1.0 with **23**. Restore again to get **42**. Each successful update replaces the previous recovery point.
 
-The demo uses the repository's [public key](../examples/square-lab/publisher.b64) and [published files](apps/square-lab/index.md) offline. The private default profile is `~/.local/share/strata-native-v1` with standard XDG settings. Use a private directory per profile and one window per directory. The first entry keeps its original database. Additional entries use separate databases under `entry-2` and `entry-3`. To try your own compatible SDK package, supply an independently verified raw 32-byte Ed25519 key and choose the package in the file dialog.
+The demo uses the repository's [public key](../examples/square-lab/publisher.b64) and [published files](apps/square-lab/index.md) offline. The private default profile is `~/.local/share/strata-native-v1` with standard XDG settings. Use a private directory per profile and one window per directory. Existing profiles keep the original databases. Additional apps from the same publisher get separate directories under the profile. To try your own compatible SDK package, supply an independently verified raw 32-byte Ed25519 key and choose the package in the file dialog.
 
 ```sh
 STRATA_NATIVE_PROFILE="$HOME/.local/share/strata-native-example" \
 STRATA_NATIVE_KEY="$HOME/trusted-sdk.pub" make browser-native
 ```
+
+## Manage installed apps
+
+Choose **Install app...** and select a signed file. Strata checks the file against configured keys. Use **Previous** and **Next** to browse three signed apps per page. Switching pages keeps tabs and jobs alive. The [catalog test](../tests/native_catalog.hpp) uses nine apps from one publisher with five tabs open.
+
+Close every copy before using the trash icon. Return to any background job and finish or stop it first. Removal clears the package, cache, recovery copy and permissions. The current save stays by default. To erase it, select **Also delete saved data** and confirm separately. Deleting an existing recovery copy also requires confirmation.
+
+Reinstall from the original publisher with the same app ID and save schema to recover retained data. Native access requires fresh approval. Keep the data drive connected. Each ID can have one active installation per profile.
 
 ## Check and manage access
 
@@ -66,7 +74,7 @@ make test-native-lab    # optional, requires working CUDA and the reviewed GPU b
 make browser-native
 ```
 
-Use **Install** in each card and review the version, signing method, fingerprint and capabilities. The optional third entry takes the same variables with suffix `_3`. A suggested path never confers trust or installs anything. Keep each slot bound to its original key. Key changes and a mismatched release certificate can make an existing entry unavailable.
+Use **Install app...** for each package. Review the version, signing method, fingerprint and capabilities. Configure additional publishers with numbered variables such as `STRATA_NATIVE_KEY_3`. One key can cover multiple apps. Keep each number bound to the original key. A suggested path never confers trust. If a configured entry fails verification, correct the key or profile before adding more apps.
 
 In Pressure Lab choose **Compare available modes**. Skip new access for Web alone when no permissions are active. Select CPU for both native CPU solvers. Select GPU separately to include CUDA. Choose an access duration for the selected devices. Existing grants still apply if you skip new access. The shared NVIDIA driver has [additional limits](linux-sandbox.md) including no per-task VRAM quota. The [integration test](../tests/native_lab.hpp) exercises independent saves, invalid signatures, partial grants, field comparison, closing a tab during a job, stopping the queue and retrying on CUDA.
 
