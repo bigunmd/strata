@@ -85,7 +85,7 @@ After building the signed package, run `make serve` in WSL with WSLg. Open eithe
 | [Library A](http://localhost:8787/pressure-lab) | **Open in Strata** opens an installed copy without a download. |
 | [Library B](http://localhost:8788/pressure-lab) | **Install in Strata** downloads the signed package. Check the origin and publisher in the native dialog. Choose **Cancel** or **Install and open**. |
 
-The [optional Python server](../demo/server.py) runs under uv with CPython 3.15.3 and no third-party Python packages. It opens two private native profiles under `~/.local/share/strata-native-links/`, seeding A on first creation. Set `STRATA_DEMO_ROOT` for a different demo directory. Stop the service with Ctrl+C or `make stop-server`. Closing a demo browser also ends the helper.
+The optional Python server (`demo/server.py`) runs under uv with CPython 3.15.3 and no third-party Python packages. It opens two private native profiles under `~/.local/share/strata-native-links/`, seeding A on first creation. Set `STRATA_DEMO_ROOT` for a different demo directory. Stop the service with Ctrl+C or `make stop-server`. Closing a demo browser also ends the helper.
 
 ### Link boundaries
 
@@ -94,7 +94,7 @@ The demo binds to IPv4 loopback. GET requests are read-only. A body-free same-or
 ## Profile and keys
 
 - `STRATA_NATIVE_PROFILE` selects the browser library. The default is `~/.local/share/strata-native-v1`. See [migration](desktop.md#import-an-older-profile) for earlier profiles.
-- The default launcher offers Square Lab and loads an existing local developer pin from `$STRATA_PROFILE/trust/local.pub` (default root `~/.local/share/strata`). An explicit `STRATA_NATIVE_KEY` selects a dedicated trust record instead. Keep each [numbered publisher](desktop.md#add-pressure-lab) stable.
+- The default library offers Square Lab and loads an existing local developer pin from `$STRATA_PROFILE/trust/local.pub` (default root `~/.local/share/strata`). A separate profile does not inherit the developer pin. An explicit `STRATA_NATIVE_KEY` selects a dedicated trust record instead. Keep each [numbered publisher](desktop.md#add-pressure-lab) stable.
 - `STRATA_SIGNING_KEY` defaults to `~/.local/share/strata-developer/publisher.key`. The local packer uses an owner-only Ed25519 private key. Never commit or distribute it. `make publisher` refuses to replace a different publisher.
 
 ## File and execution contract

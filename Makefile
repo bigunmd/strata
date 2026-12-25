@@ -111,7 +111,7 @@ browser-native: native build/ui/demo.pub
 	        STRATA_NATIVE_FIRST=docs/apps/square-lab/square-lab-0.1.0.strata \
 	        STRATA_NATIVE_UPDATE=docs/apps/square-lab/latest.strata; \
 	fi; \
-	if [ -z "$$STRATA_NATIVE_KEY_2" ] && [ -f "$${STRATA_PROFILE:-$$HOME/.local/share/strata}/trust/local.pub" ] && [ "$$STRATA_NATIVE_KEY" = build/ui/demo.pub ]; then \
+	if [ -z "$$STRATA_NATIVE_PROFILE" ] && [ -z "$$STRATA_NATIVE_KEY_2" ] && [ -f "$${STRATA_PROFILE:-$$HOME/.local/share/strata}/trust/local.pub" ] && [ "$$STRATA_NATIVE_KEY" = build/ui/demo.pub ]; then \
 	    export STRATA_NATIVE_KEY_2="$${STRATA_PROFILE:-$$HOME/.local/share/strata}/trust/local.pub"; \
 	fi; exec $(BIN)/strata-gtk
 
