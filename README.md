@@ -51,7 +51,7 @@ make test
 make test-browser
 ```
 
-Try `make browser-native` for the [Python-free preview](docs/desktop.md) with [Rattle-built tabs and controls](desktop/src/view.rt), Pore Volume and the [UI kit](ui/v1/README.md).
+Try `make browser-native` for the [Python-free preview](docs/desktop.md) with [Rattle-built tabs](desktop/src/view.rt), [local Square Lab updates](docs/desktop.md#try-a-signed-app), Pore Volume and the [UI kit](ui/v1/README.md).
 
 Build Pressure Lab with `make publisher` once and `make package`. For a different profile or dual signatures, see [local file approval](docs/packages.md#approve-one-local-file). Run `make serve` for two [demo libraries](docs/packages.md#try-local-links) on localhost. Try [Open](http://localhost:8787/pressure-lab) or [Install](http://localhost:8788/pressure-lab). Stop with `make stop-server`.
 

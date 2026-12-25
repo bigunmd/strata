@@ -64,6 +64,10 @@ See the [wire tests](../tests/test_runtime_frame.py) and [host behavior tests](.
 
 The host submits `[4, slot, length_lo, length_mid, length_hi]` followed by EOF. The little-endian 24-bit length counts the UTF-8 bytes of a complete replacement. [Rattle](../runtime/src/storage.rt) returns the three-byte little-endian limit on success, status 64 for malformed input, or 75 for an oversized record. A zero-length query gives the limit for the library. Slot 1 stores data (65,536 bytes) and slot 2 stores cache (262,144 bytes). The [adapter](../host/storage.py) owns all file access. A storage decision cannot launch an app.
 
+### Local update frame 5
+
+For the [native preview](desktop.md), the adapter verifies both signatures before requesting an update. It sends `[5, same_app, same_publisher]` with two Boolean bytes followed by three pairs of unsigned 24-bit little-endian values. Each pair gives the installed and proposed components in major, minor, patch order. Components are bounded at 999999. [Rattle](../runtime/src/release.rt) requires EOF and a strictly newer version. It returns byte `5` on success, status 64 on malformed frames, 76 on identity mismatch or 77 on a non-increasing version. Only a separate, explicitly confirmed recovery operation can switch back to the previous snapshot.
+
 ## Lifetime and isolation
 
 The window keeps one active native task and the latest job per app in memory. The separate **Task Manager** window shows the newest job. Closing it only hides the manager. Its timer includes admission and cleanup. Progress comes from valid numeric `fraction` events in [0, 1]. Until one arrives the bar pulses. A reported 100% does not complete the job. Strata waits for the process exit and result.

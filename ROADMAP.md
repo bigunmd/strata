@@ -59,5 +59,6 @@ The [Python host](host/launcher.py) verifies the package. Both desktop paths use
 - [x] Build the native window layout and updates in the [Rattle view](desktop/src/view.rt). GTK renders its widget tree and WebKit renders app pages.
 - [x] Move tab identity, job ownership, cancellation and scoped CPU grants into the [Rattle controller](desktop/src/main.rt). [Exercise duplicate tabs](tests/desktop.cpp), return after close, revocation, stop, retry and window shutdown without Python.
 - [ ] Replay the full [signed app tab scenarios](examples/pressure-lab/tests/browser_tabs.py) on both hosts, including persistent grants and package changes.
-- [ ] Bring signed packages, storage, updates and recovery to the native host with maintained verification libraries. Keep the existing browser until the same acceptance tests pass, including Pressure Lab and CUDA.
+- [x] [Install and update one signed CPU app](docs/desktop.md#try-a-signed-app) per native profile. Exercise save, cache, recovery and [Rattle version checks](runtime/src/release.rt) with [two SDK releases](tests/native_library.hpp).
+- [ ] Expand the native library to multiple apps, v2 signatures, signed save schemas, HTTPS and multi-mode jobs. Keep the existing browser until Pressure Lab and CUDA pass the same acceptance tests.
 - [ ] Remove Python from the default browser launch. Track SDK tooling, tests and docs separately. Keep product work moving during migration.
