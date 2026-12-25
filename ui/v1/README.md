@@ -22,8 +22,14 @@ The dark tab rail frames a light workspace. Deep teal marks the main action. Min
 </body>
 ```
 
+## Signature and access controls
+
+The host displays `verified.svg` only after checking a package. Show the verified signature types on hover and activation. Keep the permission warning and the explicit choices in the native dialog.
+
+Pair CPU and GPU labels with a lock (`locked`), check (`granted` for a tab), clock (`once` for one action) or star (`saved` across restarts). Provide a focusable control with a descriptive accessible name. Show the scope and any revoke action when opened. Omit capabilities the app does not request.
+
 ## Maintain it
 
-Edit `tokens.css` for semantic colors, Lato with a local sans serif fallback, the 13/15/19/30 px type scale, spacing and radii. Keep existing token meanings stable within v1. Use a new directory for breaking changes. `web.css` defines opt-in web components. `gtk.css.in` styles the tab rail, toolbar, library, task manager and consent surfaces. The AWK compiler substitutes the same tokens into GTK 3 CSS and rejects missing names.
+Edit `tokens.css` for semantic colors, Lato with a local sans serif fallback, the 13/15/19/30 px type scale, spacing and radii. Keep existing token meanings stable within v1. Use a new directory for breaking changes. `web.css` defines opt-in web components. `gtk.css.in` styles the tab rail, toolbar, library, task manager and consent surfaces. The AWK compiler substitutes the same tokens into the shield SVG and GTK 3 CSS and rejects missing names.
 
 Use one primary action at a time, keep native permission prompts outside WebKit, expose keyboard focus and pair status colors with text. The light theme uses short hover transitions on the web only when reduced motion is off. `make test-native` checks key contrast pairs and real component behavior. `make test-browser` covers the full browser.

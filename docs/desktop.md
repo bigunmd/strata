@@ -1,6 +1,6 @@
 # Native desktop and UI kit
 
-The [Rattle desktop](../desktop/src/main.rt) runs up to three locally signed apps per profile, Pore Volume and the UI kit without Python or uv. It supports five independent tabs plus a pinned library and one native CPU or GPU job per window. Use `make browser` for HTTPS, key rotation, persistent permissions and file management. That host still needs Python. Both paths require trusted apps.
+The [Rattle desktop](../desktop/src/main.rt) runs up to three locally signed apps per profile, Pore Volume and the UI kit without Python or uv. It supports five independent tabs plus a pinned library and one native CPU or GPU job per window. Use `make browser` for HTTPS, key rotation and file management. That host still needs Python. Both paths require trusted apps.
 
 ## Run on Linux x86-64
 
@@ -15,16 +15,16 @@ make browser-native
 
 1. Open **UI kit**. Select a color to see its CSS property. Apply and reset a sample app name.
 2. Open **Pore Volume**. Calculate the default 4 × 3 grid and cancel. The result reports denied CPU access.
-3. Try again and choose **Allow once**. Expect **2058 L**. Run again to see a fresh prompt. Choose **Until tab closes** to reuse CPU access in that tab. **Revoke access** clears it for future runs.
+3. Try again and choose **Allow once**. Expect **2058 L**. Run again to see a fresh prompt. Choose **Until tab closes** to reuse CPU access in that tab. Select the CPU check mark and **Revoke CPU** to clear it for future runs.
 4. Press **+** or **Ctrl+T** and open another copy. A 65 × 64 grid exceeds the app limit. The first copy keeps its own inputs, result and access. Use **Ctrl+Tab** and **Ctrl+Shift+Tab** to cycle. Use the tab's close button or **Ctrl+W** to close a copy.
 
-Closing a running tab clears its grant but keeps its original view reserved. **View task** brings it back, even after completion. Return before starting another task. **Stop** cancels the job. Closing the window cancels and reaps active work. Pore Volume usually finishes too quickly to click Stop. The [desktop test](../tests/desktop.cpp) covers the race and separately stops a longer child process.
+Closing a running tab clears its tab grant but keeps its original view reserved. **View task** brings it back, even after completion. Return before starting another task. **Stop** cancels the job. Closing the window cancels and reaps active work. Pore Volume usually finishes too quickly to click Stop. The [desktop test](../tests/desktop.cpp) covers the race and separately stops a longer child process.
 
 ## Try a signed app
 
 1. Run `make browser-native`. **Install** suggests the local Square Lab 0.1.0 file. Choose **Review**, check the publisher and confirm. Open the app, enter **23** and choose **Save input**. Both **Run Web** and **Run Native CPU** give **529**. Only the latter prompts for CPU access.
-2. Close all copies of the app, then choose **Update**. Review the suggested 0.2.0 file. Cancelling leaves the old copy intact. Accept and reopen. The saved number survives, the cache starts empty and CPU needs fresh approval.
-3. Choose **Try 42**, save and restart with the same profile. Close the tab and choose **Restore** to switch back to 0.1.0 with **23**. Restore again to get **42**. Each successful update replaces the previous recovery point.
+2. Close all copies of the app, then select the circular arrow for **Update**. Review the suggested 0.2.0 file. Cancelling leaves the old copy intact. Accept and reopen. The saved number survives, the cache starts empty and CPU needs fresh approval.
+3. Choose **Try 42**, save and restart with the same profile. Close the tab and use the curved arrow for **Restore** to switch back to 0.1.0 with **23**. Restore again to get **42**. Each successful update replaces the previous recovery point.
 
 The demo uses the repository's [public key](../examples/square-lab/publisher.b64) and [published files](apps/square-lab/index.md) offline. The private default profile is `~/.local/share/strata-native-v1` with standard XDG settings. Use a private directory per profile and one window per directory. The first entry keeps its original database. Additional entries use separate databases under `entry-2` and `entry-3`. To try your own compatible SDK package, supply an independently verified raw 32-byte Ed25519 key and choose the package in the file dialog.
 
@@ -32,6 +32,21 @@ The demo uses the repository's [public key](../examples/square-lab/publisher.b64
 STRATA_NATIVE_PROFILE="$HOME/.local/share/strata-native-example" \
 STRATA_NATIVE_KEY="$HOME/trusted-sdk.pub" make browser-native
 ```
+
+## Check and manage access
+
+Hover over the shield or focus it and press Enter to see which signatures Strata verified. A signature identifies the signed package. It does not guarantee safe code. Bundled pages have no shield.
+
+| CPU or GPU symbol | Meaning |
+| --- | --- |
+| Red lock | No access. A native action needs approval. |
+| Clock | Only the current action can run. |
+| Green check | Access lasts until the tab closes. A card summarizes open tabs. |
+| Green star | **Remember for this app** was selected explicitly for a signed installation. |
+
+Select CPU or GPU to see details. Use **Revoke CPU** or **Revoke GPU** on the library card to clear that capability across tabs. The toolbar clears a tab grant in the active tab or a remembered grant across tabs. Revocation prevents future launches. Use **Stop** to interrupt a running process.
+
+To try persistence, grant Square Lab CPU access with **Remember for this app** and restart with the same profile. A new tab can run without asking again. The private consent record binds the publisher, app ID, exact signed bytes and Linux policy to this installation. Updates and restores clear it in the same transaction. Recovery never restores permissions. Bundled apps only offer one action or one tab.
 
 ## Add Pressure Lab
 
@@ -47,7 +62,7 @@ make browser-native
 
 Use **Install** in each card and review the version, signing method, fingerprint and capabilities. The optional third entry takes the same variables with suffix `_3`. A suggested path never confers trust or installs anything. Keep each slot bound to its original key. Key changes and a mismatched release certificate can make an existing entry unavailable.
 
-In Pressure Lab choose **Compare available modes**. Skip new access for Web alone in a fresh tab. Select CPU for both native CPU solvers. Select GPU separately to include CUDA. Choose **Allow once** for that ordered action or **Until tab closes**. **Revoke access** clears both future grants. The shared NVIDIA driver has [additional limits](linux-sandbox.md) including no per-task VRAM quota. The [integration test](../tests/native_lab.hpp) exercises independent saves, invalid signatures, partial grants, field comparison, closing a tab during a job, stopping the queue and retrying on CUDA.
+In Pressure Lab choose **Compare available modes**. Skip new access for Web alone when no permissions are active. Select CPU for both native CPU solvers. Select GPU separately to include CUDA. Choose an access duration for the selected devices. Existing grants still apply if you skip new access. The shared NVIDIA driver has [additional limits](linux-sandbox.md) including no per-task VRAM quota. The [integration test](../tests/native_lab.hpp) exercises independent saves, invalid signatures, partial grants, field comparison, closing a tab during a job, stopping the queue and retrying on CUDA.
 
 ## Compatibility and trust
 
@@ -62,9 +77,9 @@ The [bridge](../desktop/bridge.hpp) binds each action to a tab, input and ordere
 Continue migrating browser behavior to Rattle in small steps. The [stage 0 compiler](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/reference/stage0) produces standalone executables. Its current build command has no external GTK link step. The [full compiler](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle) documents C callbacks and a substantially larger bootstrap. This preview uses a process boundary. Stage 0 uses `--unproved`.
 
 - The [Rattle view](../desktop/src/view.rt) builds the tab strip, toolbar, library cards, task controls and consent prompt. The [GTK adapter](../desktop/display.hpp) creates widgets and applies patches. GTK paints the window and WebKit paints each local page. Tab switches preserve the existing WebViews.
-- The [event adapter](../desktop/gtk.cpp) sends an action and slot over a private pipe. A library refresh also sends a fixed 162-byte record for the title, app ID, signature format and capability mask. The controller owns the active tab, job owner, pending request and grants. It rejects invalid transitions and replies with a zero-terminated display list limited to 8 KiB. Slots cannot be recycled while their worker still has a pending completion.
+- The [event adapter](../desktop/gtk.cpp) sends an action and slot over a private pipe. A library refresh also sends a fixed 163-byte record for the title, app ID, signature format, capability mask and remembered grants. The controller waits for a successful storage acknowledgement before applying a persistent change. The controller owns the active tab, job owner, pending request and grants. It rejects invalid transitions and replies with a zero-terminated display list limited to 8 KiB. Slots cannot be recycled while their worker still has a pending completion.
 - The [Linux runner](../desktop/runner.hpp) submits every declared mode in [frame 3](runtime.md#selection-frame-3) to the same runtime as the full browser. The returned row resolves to a verified temporary executable and the corresponding CPU or GPU profile. The WebKit page supplies bounded input. The GTK prompt supplies consent. No WebKit message supplies a grant, path or executable. The reference page has no native bridge.
-- Both hosts use the [same sandbox](../platform/linux-x86_64/isolate.cpp). The preview has no network navigation, persistent grants or separate task manager. Runtime decisions and Pore Volume get five seconds and 64 bytes of output. Packaged jobs get 120 seconds, 4 MiB of output, 1 MiB of diagnostics and up to 128 progress events.
+- Both hosts use the [same sandbox](../platform/linux-x86_64/isolate.cpp). The preview has no network navigation or separate task manager. Runtime decisions and Pore Volume get five seconds and 64 bytes of output. Packaged jobs get 120 seconds, 4 MiB of output, 1 MiB of diagnostics and up to 128 progress events.
 - The native path adds a C++ build and a controller process, and avoids the CPython environment, GI bindings and interpreter startup for each sandbox. GTK widgets, signals, subprocess I/O and lifetime handling still need an adapter. Keep the full host available until [migration tests](../ROADMAP.md) cover its features.
 
 ## Style source

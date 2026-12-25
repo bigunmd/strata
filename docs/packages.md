@@ -31,7 +31,7 @@ Choose a calculation to review missing CPU or GPU access. The [Linux sandbox](li
 - **Allow until tab closes** lasts for this tab, including while switching tabs. Reloading or closing it clears temporary grants.
 - **Remember for this app** explicitly stores selected capabilities for every tab and future sessions in this profile. Strata checks the publisher, app ID, exact signed bytes and installation instance. Replacement or reinstallation resets access. Grants from before sandbox v1 require fresh approval. Permissions stay outside exports and moved app data. The unsigned bundled example supports only temporary access.
 
-Use **☰ → App library → Revoke CPU** or **Revoke GPU** to remove that capability for future launches in all tabs, including pending comparison modes. A running process can finish. **Return to tab** preserves edits.
+Use **☰ → App library**, select the CPU or GPU indicator and choose **Revoke CPU** or **Revoke GPU** to remove that capability for future launches in all tabs, including pending comparison modes. A running process can finish. **Return to tab** preserves edits.
 
 Older signed apps such as Pressure Lab 1.0 and 1.1 use **Native access…** to enable controls and lack one-action tickets. Stopping their comparison clears temporary grants and suspends remembered access in that tab until you choose **Native access…** again or reopen it. Their UI may label the stopped mode as failed.
 
