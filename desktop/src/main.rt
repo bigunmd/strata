@@ -19,6 +19,12 @@ const STOP: u8 = 14;
 const QUIT: u8 = 15;
 const CLOSE_ACTIVE: u8 = 16;
 const FAILURE: u8 = 17;
+const PACKAGE: u8 = 18;
+const REVIEW: u8 = 19;
+const RESTORE: u8 = 20;
+const SYNC: u8 = 21;
+const REDEEM: u8 = 22;
+const RELEASE: u8 = 23;
 const LIMIT: u8 = 6;
 
 // Slot zero is the pinned library. A detached worker keeps its slot reserved
@@ -32,6 +38,10 @@ struct Model {
     detached: u8,
     stopping: bool,
     outcome: u8,
+    ticket: u8,
+    installed: bool,
+    recovery: bool,
+    title: [u8; 96],
 }
 
 fn live(m: &Model, slot: u8) -> bool {
@@ -56,6 +66,7 @@ fn cycle(m: &Model, step: u8) -> u8 {
 #[unconfined]
 fn close(m: &mut Model, slot: u8) {
     m.grant[slot as usize] = 0;
+    if m.ticket == slot { m.ticket = 0; }
     if slot == m.running {
         m.detached = slot;
     } else {
@@ -63,6 +74,26 @@ fn close(m: &mut Model, slot: u8) {
         view::destroy(slot);
     }
     if slot == m.active { m.active = cycle(m, LIMIT - 1); }
+}
+
+fn package_open(m: &Model) -> bool {
+    let mut i = 1u8;
+    while i < LIMIT {
+        if m.page[i as usize] == PACKAGE { return true; }
+        i += 1;
+    }
+    false
+}
+
+#[unconfined]
+fn authorize(m: &mut Model, slot: u8) {
+    if m.page[slot as usize] == PACKAGE {
+        m.ticket = slot;
+        view::issue(slot);
+    } else {
+        m.running = slot;
+        view::run(slot);
+    }
 }
 
 #[unconfined]
@@ -75,29 +106,41 @@ fn consent(m: &mut Model, event: u8, slot: u8) -> bool {
         view::error(slot, b"CPU access denied.");
     } else {
         if event == SESSION { m.grant[slot as usize] = 1; }
-        m.running = slot;
-        view::run(slot);
+        authorize(m, slot);
     }
     true
 }
 
 #[unconfined]
 fn submit(m: &mut Model, slot: u8) -> bool {
-    if slot != m.active || m.page[slot as usize] != APP { return false; }
-    if m.running != 0 || m.detached != 0 {
+    let page = m.page[slot as usize];
+    if slot != m.active || (page != APP && page != PACKAGE) { return false; }
+    if m.running != 0 || m.detached != 0 || m.ticket != 0 {
         view::error(slot, b"Return to the existing task first.");
     } else if m.grant[slot as usize] != 0 {
-        m.running = slot;
-        view::run(slot);
+        authorize(m, slot);
     } else {
         m.pending = slot;
-        view::prompt(slot);
+        view::prompt(m, slot);
     }
     true
 }
 
 #[unconfined]
 fn callback(m: &mut Model, event: u8, slot: u8) -> bool {
+    if event == SYNC {
+        if slot > 2 || package_open(m) { return false; }
+        m.installed = slot > 0;
+        m.recovery = slot == 2;
+        let mut i = 0usize;
+        while i < 96 {
+            let c = core::next_byte();
+            if c < 0 { return false; }
+            m.title[i] = c as u8;
+            i += 1;
+        }
+        return true;
+    }
     if slot >= LIMIT { return false; }
     if m.pending != 0 { return consent(m, event, slot); }
     if (event == FINISH || event == FAILURE) && slot != 0 && slot == m.running {
@@ -123,7 +166,18 @@ fn callback(m: &mut Model, event: u8, slot: u8) -> bool {
     }
     if !live(m, slot) { return false; }
     if event == SUBMIT { return submit(m, slot); }
-    if event == APP || event == KIT {
+    if event == REVIEW || event == RESTORE {
+        if m.active != LIBRARY || package_open(m) || (event == RESTORE && !m.recovery) {
+            return false;
+        }
+        view::manage(m, event);
+    } else if (event == REDEEM || event == RELEASE) && slot != 0 && m.ticket == slot {
+        m.ticket = 0;
+        if event == REDEEM {
+            m.running = slot;
+            view::run(slot);
+        }
+    } else if event == APP || event == KIT || (event == PACKAGE && m.installed) {
         if m.active != LIBRARY { return false; }
         let id = free_slot(m);
         if id == 0 { return false; }
@@ -142,6 +196,7 @@ fn callback(m: &mut Model, event: u8, slot: u8) -> bool {
     } else if event == BACK {
         m.active = cycle(m, LIMIT - 1);
     } else if event == REVOKE && m.grant[m.active as usize] == 1 {
+        if m.ticket == m.active { m.ticket = 0; }
         m.grant[m.active as usize] = 0;
     } else {
         return false;
@@ -154,6 +209,7 @@ fn main() -> u8 {
     let mut m = Model {
         page: [0u8; 6], grant: [0u8; 6], active: 0,
         pending: 0, running: 0, detached: 0, stopping: false, outcome: 0,
+        ticket: 0, installed: false, recovery: false, title: [0u8; 96],
     };
     view::layout();
     view::draw(&m);

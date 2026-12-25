@@ -251,14 +251,51 @@ static void check_stop() {
     g_assert(waitpid(-1, nullptr, WNOHANG) == -1 && errno == ECHILD);
 }
 
+#include "native_library.hpp"
+
 int main(int argc, char **argv) {
+    if (argc == 2 && string(argv[1]) == "--reopen") {
+        gtk_init(&argc, &argv);
+        start();
+        g_assert(installed && installed->version == "0.2.0");
+        gtk_button_clicked(GTK_BUTTON(widgets[31]));
+        g_timeout_add(150, +[](gpointer) -> gboolean {
+            if (webkit_web_view_is_loading(WEBKIT_WEB_VIEW(pages[1])) || js(1, "saved.textContent") == "")
+                return G_SOURCE_CONTINUE;
+            g_assert(js(1, "saved.textContent") == "Restored 42" && !gtk_widget_get_visible(widgets[4]));
+            snapshot(window, "sdk-restart");
+            gtk_window_close(GTK_WINDOW(window));
+            return G_SOURCE_REMOVE;
+        }, nullptr);
+        gtk_main();
+        return shutdown_controller();
+    }
     check_stop();
+    gchar *root = g_dir_make_tmp("strata-native-XXXXXX", nullptr);
+    g_assert(root);
+    g_setenv("STRATA_NATIVE_PROFILE", root, TRUE);
+    g_setenv("STRATA_NATIVE_KEY", "build/ui/demo.pub", TRUE);
+    g_setenv("STRATA_NATIVE_FIRST", first.c_str(), TRUE);
+    g_setenv("STRATA_NATIVE_UPDATE", latest.c_str(), TRUE);
     gtk_init(&argc, &argv);
     start();
-    g_timeout_add(330, exercise, nullptr);
+    bool sdk = argc == 2 && string(argv[1]) == "--package";
+    g_timeout_add(330, sdk ? sdk_exercise : exercise, nullptr);
     gtk_main();
-    g_assert(!worker && closing);
+    g_assert(!worker && (sdk || closing));
     int status = shutdown_controller();
-    if (!status) g_print("OK: layout, duplicate tabs, grants, job return, stop, retry, limits and shutdown\n");
+    library.reset();
+    if (sdk && !status) {
+        char option[] = "--reopen";
+        char *child[] = {argv[0], option, nullptr};
+        int rc;
+        g_assert(g_spawn_sync(nullptr, child, nullptr, G_SPAWN_DEFAULT, nullptr, nullptr,
+                              nullptr, nullptr, &rc, nullptr) && rc == 0);
+        g_print("OK: restored 42 in a fresh GTK process without a grant\n");
+    }
+    unlink((string(root) + "/native.sqlite").c_str());
+    rmdir(root);
+    g_free(root);
+    if (!sdk && !status) g_print("OK: layout, duplicate tabs, grants, job return, stop, retry, limits and shutdown\n");
     return status;
 }

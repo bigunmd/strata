@@ -11,7 +11,7 @@ from host.site import Site
 from scripts.links import profile
 
 # Public verification key for the Square Lab demo only. No trust is fetched from the web.
-PUBLIC = base64.b64decode("/828Bf04L98bXJI6TWpM1wDrRqo/i1vjgfU1M+BYUS0=")
+PUBLIC = base64.b64decode((ROOT / "examples/square-lab/publisher.b64").read_bytes().strip(), validate=True)
 BASE = "https://bigunmd.github.io/strata/apps/square-lab/"
 FIRST = "square-lab-0.1.0.strata"
 FOLDER = ROOT / "docs/apps/square-lab"

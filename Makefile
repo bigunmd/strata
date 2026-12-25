@@ -13,7 +13,7 @@ all: runtime pore-volume ui
 setup: python-env setup-native
 
 .PHONY: setup-native
-setup-native:
+setup-native: .toolchain/native/ready
 	bash scripts/seccomp-headers.sh
 	bash scripts/setup.sh
 
@@ -118,25 +118,46 @@ build/ui/index.html: ui/v1/gallery.html ui/v1/tokens.css ui/v1/web.css assets/st
 
 .PHONY: native browser-native
 native: all $(BIN)/strata-desktop $(BIN)/strata-gtk
-browser-native: native
-	$(BIN)/strata-gtk
+build/ui/demo.pub: examples/square-lab/publisher.b64
+	@mkdir -p $(@D)
+	base64 -d $< > $@.tmp
+	mv $@.tmp $@
+
+browser-native: native build/ui/demo.pub
+	@if [ -z "$$STRATA_NATIVE_KEY" ]; then \
+	    export STRATA_NATIVE_KEY=build/ui/demo.pub \
+	        STRATA_NATIVE_FIRST=docs/apps/square-lab/square-lab-0.1.0.strata \
+	        STRATA_NATIVE_UPDATE=docs/apps/square-lab/latest.strata; \
+	fi; exec $(BIN)/strata-gtk
 
 $(BIN)/strata-desktop: $(wildcard desktop/src/*.rt) $(COMMON)
 	bash scripts/build.sh desktop strata-desktop
 
-GTK_FLAGS = -std=c++20 -Wall -Wextra -Werror -O2 $$(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 gio-unix-2.0)
-$(BIN)/strata-gtk: desktop/gtk.cpp desktop/display.hpp desktop/runner.hpp
+.toolchain/native/ready: scripts/native-deps.sh
+	bash $<
+
+NATIVE_LIB = .toolchain/native/usr/lib/x86_64-linux-gnu
+NATIVE_DEPS = desktop/gtk.cpp desktop/display.hpp desktop/runner.hpp desktop/packages.hpp desktop/bridge.hpp $(BIN)/packages.o
+$(BIN)/packages.o: desktop/packages.cpp desktop/packages.hpp desktop/runner.hpp .toolchain/native/ready
+	@mkdir -p $(@D)
+	$(CXX) -std=c++20 -Wall -Wextra -Werror -O1 -isystem .toolchain/native/usr/include $$(pkg-config --cflags gio-2.0) -c $< -o $@.tmp
+	mv $@.tmp $@
+
+GTK_FLAGS = $(BIN)/packages.o -L$(NATIVE_LIB) -lzip -lcrypto -lsqlite3 -Wl,-rpath,'$$ORIGIN/../../$(NATIVE_LIB)' -std=c++20 -Wall -Wextra -Werror -O2 $$(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 gio-unix-2.0 jsoncpp)
+$(BIN)/strata-gtk: $(NATIVE_DEPS)
 	@mkdir -p $(@D)
 	$(CXX) $< $(GTK_FLAGS) -o $@.tmp
 	mv $@.tmp $@
 
 .PHONY: test-native
-test-native: native $(BIN)/desktop-test
+test-native: native build/ui/demo.pub $(BIN)/desktop-test
 	@mkdir -p build/desktop-check
 	G_DEBUG=fatal-warnings GSETTINGS_BACKEND=memory GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
 	    WEBKIT_DISABLE_COMPOSITING_MODE=1 xvfb-run -a timeout 25 $(BIN)/desktop-test
+	G_DEBUG=fatal-warnings GSETTINGS_BACKEND=memory GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+	    WEBKIT_DISABLE_COMPOSITING_MODE=1 xvfb-run -a timeout 25 $(BIN)/desktop-test --package
 
-$(BIN)/desktop-test: tests/desktop.cpp desktop/gtk.cpp desktop/display.hpp desktop/runner.hpp
+$(BIN)/desktop-test: tests/desktop.cpp tests/native_library.hpp $(NATIVE_DEPS)
 	$(CXX) $< $(GTK_FLAGS) -o $@
 
 

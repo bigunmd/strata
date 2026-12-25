@@ -1,6 +1,8 @@
 // Linux process ownership for the trusted bundled example. No shell or user paths.
 #pragma once
 #include <gio/gio.h>
+#include "packages.hpp"
+#include <sys/stat.h>
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
@@ -72,10 +74,23 @@ inline Result invoke(char **argv, const string &input, const std::atomic_bool &c
     return {WEXITSTATUS(status), string(bytes, n)};
 }
 
-inline Result calculate(const string &input, const std::atomic_bool &cancel) {
-    // Frame 3, protocol 1, Linux x86-64, one CPU row and a Rattle-authorized grant.
-    const char header[] = {3, 1, 1, 1, 1, 1, 0, 0, 1, 1, char(g_file_test(module, G_FILE_TEST_IS_EXECUTABLE))};
-    string frame(header, sizeof header);
+struct Temporary {
+    gchar *path = nullptr;
+    ~Temporary() { if (path) { unlink(path); g_free(path); } }
+    bool write_module(const string &program) {
+        int fd = g_file_open_tmp("strata-cpu-XXXXXX", &path, nullptr);
+        if (fd < 0) return false;
+        bool ok = write(fd, program.data(), program.size()) == ssize_t(program.size()) && !fchmod(fd, 0700);
+        return !close(fd) && ok;
+    }
+};
+
+inline Result calculate(const string &input, const std::atomic_bool &cancel, const Package *app) {
+    // One verified Linux CPU row. The controller has granted this exact invocation.
+    string mode = app ? app->mode : "";
+    string name = char(mode.size()) + mode;
+    string frame{3, char(app ? 2 : 1), 1, 1, 1, 1};
+    frame += name + name + string{1, 1, char(app ? !app->executable.empty() : g_file_test(module, G_FILE_TEST_IS_EXECUTABLE))};
     frame.push_back(char(input.size() & 255));
     frame.push_back(char(input.size() >> 8));
     char *check[] = {const_cast<char *>(runtime), nullptr};
@@ -85,9 +100,13 @@ inline Result calculate(const string &input, const std::atomic_bool &cancel) {
     gchar *uuid = g_uuid_string_random();
     string unit = "--unit=strata-" + string(uuid) + ".scope";
     g_free(uuid);
-    char profile[] = "bundled";
-    char *run[] = {const_cast<char *>(isolate), unit.data(), profile, const_cast<char *>(module), nullptr};
+    Temporary tmp;
+    if (app && !tmp.write_module(app->executable)) return {};
+    string profile = app ? "cpu" : "bundled";
+    char *run[] = {const_cast<char *>(isolate), unit.data(), profile.data(),
+                   app ? tmp.path : const_cast<char *>(module), nullptr};
     auto result = invoke(run, input, cancel);
+    if (app) return result;
     if (result.code == 2 || result.code == 3) return {result.code, {}};
     if (result.code || result.data.size() < 2 || result.data.back() != '\n') return {};
     result.data.pop_back();

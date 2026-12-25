@@ -15,10 +15,10 @@ enum Operation : Byte {
     Visible = 6, Enabled = 7, Brand = 8, Address = 9, WindowTitle = 10,
     Stack = 11, Active = 12, Caption = 13, ShowPage = 14, Prompt = 15,
     CreatePage = 16, DestroyPage = 17, Launch = 18, CancelJob = 19,
-    Deliver = 20, ShowError = 21, Reject = 22
+    Deliver = 20, ShowError = 21, Reject = 22, Issue = 23, Manage = 24
 };
 static GSubprocess *controller;
-static GtkWidget *window, *stack, *prompt, *pages[6], *widgets[32];
+static GtkWidget *window, *stack, *prompt, *pages[6], *widgets[40];
 static std::vector<GtkWidget *> parents;
 static bool dispatch(Byte event, Byte slot);
 
@@ -106,7 +106,8 @@ static void widget(Byte op, Frame &frame) {
         string style = frame.text();
         auto *label = identify(gtk_label_new(frame.text().c_str()), id, style);
         gtk_label_set_xalign(GTK_LABEL(label), style == "badge" ? .5 : 0);
-        gtk_label_set_line_wrap(GTK_LABEL(label), true);
+        gtk_label_set_line_wrap(GTK_LABEL(label), style == "hint");
+        if (style == "hint") gtk_label_set_max_width_chars(GTK_LABEL(label), 72);
         append(label, grow);
     } else if (op == Button) {
         unsigned event = frame.next(), slot = frame.next();
@@ -120,6 +121,11 @@ static void widget(Byte op, Frame &frame) {
             gtk_widget_set_tooltip_text(item, title.c_str());
         } else {
             item = gtk_button_new_with_label(title.c_str());
+            if (style == "select") {
+                auto *label = GTK_LABEL(gtk_bin_get_child(GTK_BIN(item)));
+                gtk_label_set_ellipsize(label, PANGO_ELLIPSIZE_MIDDLE);
+                gtk_label_set_max_width_chars(label, 16);
+            }
         }
         gtk_widget_set_valign(item, GTK_ALIGN_CENTER);
         g_signal_connect(item, "clicked", G_CALLBACK(click), GUINT_TO_POINTER((event << 8) | slot));
