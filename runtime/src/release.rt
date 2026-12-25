@@ -1,0 +1,30 @@
+//! Frame 5 compares two verified versions. The host binds both identities.
+#[unconfined]
+fn component() -> i32 {
+    let a = core::next_byte();
+    let b = core::next_byte();
+    let c = core::next_byte();
+    if a < 0 || b < 0 || c < 0 { return -1; }
+    a + b * 256 + c * 65536
+}
+
+#[unconfined]
+pub fn decide() -> u8 {
+    let same_app = core::next_byte();
+    let same_publisher = core::next_byte();
+    if same_app < 0 || same_app > 1 || same_publisher < 0 || same_publisher > 1 { return 64; }
+    let mut order = 0i32;
+    let mut i = 0u8;
+    while i < 3 {
+        let old = component();
+        let new = component();
+        if old < 0 || new < 0 || old > 999999 || new > 999999 { return 64; }
+        if order == 0 { order = new - old; }
+        i += 1;
+    }
+    if core::next_byte() != -1 { return 64; }
+    if same_app != 1 || same_publisher != 1 { return 76; }
+    if order <= 0 { return 77; }
+    if !core::put_byte(5) { return 74; }
+    0
+}

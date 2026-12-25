@@ -1,6 +1,7 @@
 //! One decision per invocation. The runtime receives no file paths or commands.
 mod selection;
 mod storage;
+mod release;
 
 const LEGACY: i32 = 1;
 const NATIVE: i32 = 2;
@@ -13,6 +14,7 @@ fn main() -> u8 {
     let version = core::next_byte();
     if version == 3 { return selection::decide(); }
     if version == 4 { return storage::decide(); }
+    if version == 5 { return release::decide(); }
     // Old browser processes send a three-byte header and expect status only.
     let requested = core::next_byte();
     let granted = core::next_byte();
