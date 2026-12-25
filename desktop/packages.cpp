@@ -2,6 +2,8 @@
 #include "packages.hpp"
 #include "runner.hpp"
 #include <openssl/evp.h>
+#include <openssl/ssl.h>
+#include <netdb.h>
 #include <toml++/toml.hpp>
 #include <zip.h>
 #include <filesystem>
@@ -16,6 +18,16 @@
 namespace desktop {
 static void require(bool ok, const char *reason) {
     if (!ok) throw std::runtime_error(reason);
+}
+
+#include "https.hpp"
+
+string digest(const string &data) {
+    auto *hash = g_compute_checksum_for_data(G_CHECKSUM_SHA256,
+        reinterpret_cast<const unsigned char *>(data.data()),data.size());
+    string hex(hash);
+    g_free(hash);
+    return hex;
 }
 
 string read_file(const string &path, size_t limit) {
@@ -88,6 +100,27 @@ static void check_both(const string &key, const string &signature, const string 
     check_signature("ML-DSA-65", key.substr(32), signature.substr(64), message);
 }
 
+static void follows(const string &next, const string &base) {
+    constexpr size_t pair=1984;
+    for (auto *trust : {&base,&next}) {
+        require(trust->size()>=pair+9 && trust->substr(pair,8)=="STRKEYS2","Invalid publisher certificate.");
+        size_t generation=(unsigned char)(*trust)[pair+8];
+        auto length=9+generation*pair;
+        require(generation && generation<=32 && trust->size()==pair+length+3373,"Invalid key history.");
+        check_both(trust->substr(0,pair),trust->substr(pair+length),trust->substr(pair,length));
+    }
+    require(next.substr(0,pair)==base.substr(0,pair) && next.size()>=base.size() &&
+            next.compare(pair+9,base.size()-pair-9-3373,base,pair+9,base.size()-pair-9-3373)==0,
+            "Retired release or conflicting key history.");
+}
+
+string transition_key(const string &key, const string &raw) {
+    require(raw.size()>16 && key.size()>1984, "Missing release key.");
+    string next=key.substr(0,1984)+raw.substr(8,9+1984*(unsigned char)raw[16]+3373);
+    follows(next,key);
+    return next;
+}
+
 static string envelope(const string &raw, const string &key, Package &p) {
     constexpr size_t pair_size = 32 + 1952, signatures = 64 + 3309;
     require(raw.size() > 72 && raw.size() <= (32 << 20), "Invalid signed package length.");
@@ -118,30 +151,45 @@ static string envelope(const string &raw, const string &key, Package &p) {
         body = raw.substr(end + signatures);
         check_both(release, raw.substr(end, signatures), raw.substr(0, end) + body);
     }
-    auto *digest = g_compute_checksum_for_data(G_CHECKSUM_SHA256,
-        reinterpret_cast<const unsigned char *>(authority.data()), authority.size());
-    p.publisher = digest;
-    g_free(digest);
+    p.publisher = digest(authority);
+    p.signer = p.generation ? desktop::digest(key.substr(key.size()-3373-pair_size,pair_size)) : p.publisher;
+    p.trust = key;
     return body;
 }
 
-Package verify(const string &raw, const string &key) {
-    Package p;
-    string body = envelope(raw, key, p);
-    auto files = unpack(body);
+static void parse_package(Package &p, std::map<string,string> files, bool source) {
     require(files.contains("app.toml") && files.contains("index.html") && files.at("app.toml").size() <= 65536,
             "Missing app manifest or page.");
     auto m = toml::parse(files.at("app.toml"));
     auto modes = m["modes"].as_table();
     auto resources = m["resources"].as_array();
+    p.actions=m.contains("actions");
+    p.sdk=m.contains("sdk");
+    if (p.sdk) require(m["sdk"].value_exact<int64_t>()==1,"Unsupported Strata SDK version.");
     require(m["protocol"].value_exact<int64_t>() == 2 &&
-            (!m.contains("sdk") || m["sdk"].value_exact<int64_t>() == 1) &&
-            m["actions"].value_exact<int64_t>() == 1 && resources && modes && !modes->empty() &&
-            modes->size() <= 8 && m.size() == 7 + size_t(m.contains("sdk")) +
+            ((!p.actions && !p.sdk) || m["actions"].value_exact<int64_t>() == 1) && resources && modes && !modes->empty() &&
+            modes->size() <= 8 && m.size() == 6 + size_t(p.actions) + size_t(m.contains("sdk")) +
                 size_t(m.contains("updates")) + size_t(m.contains("save")) &&
             (!m.contains("updates") || m["updates"].is_string()), "Expected protocol 2 with native actions.");
+    if (m.contains("updates")) {
+        p.channel = m["updates"].value_or("");
+        require(valid_url(p.channel), "Invalid HTTPS update channel.");
+    }
     if (m.contains("save")) {
-        require(m["save"].is_table(), "Invalid save schema.");
+        auto *table=m["save"].as_table();
+        require(table && !table->empty() && table->size()<=64,"Invalid save schema.");
+        for (const auto &[field,rule]:*table) {
+            if (auto items=rule.as_array()) {
+                require(!items->empty() && std::all_of(items->begin(),items->end(),
+                    [](auto &item){return item.is_integer();}), "Expected integer choices.");
+            } else {
+                auto range=rule.as_table();
+                require(range && range->size()==3,"Expected a range.");
+                auto lo=(*range)["min"].value_exact<int64_t>(), hi=(*range)["max"].value_exact<int64_t>();
+                auto step=(*range)["step"].value_exact<int64_t>();
+                require(lo && hi && step && *lo<=*hi && *step>0,"Invalid range.");
+            }
+        }
         std::ostringstream schema;
         schema << *m["save"].as_table();
         p.schema = schema.str();
@@ -151,8 +199,8 @@ Package verify(const string &raw, const string &key) {
     p.version = m["version"].value_or("");
     const std::regex name("[a-z][a-z0-9-]{0,62}");
     std::smatch parts;
-    require(std::regex_match(p.id, name) && p.id != "library" &&
-            std::regex_match(p.title, std::regex("[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}")) &&
+    require(std::regex_match(p.id, name) && p.id != "library" && p.id != "pore-volume" && p.id != "echo" &&
+            std::regex_match(p.title, std::regex("[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}")) &&
             std::regex_match(p.version, parts, std::regex(R"((\d{1,6})\.(\d{1,6})\.(\d{1,6}))")),
             "Invalid app identity or version.");
     for (int i = 0; i < 3; ++i) p.numbers[i] = std::stoul(parts[i + 1]);
@@ -166,15 +214,27 @@ Package verify(const string &raw, const string &key) {
         require(std::regex_match(mode_name, name) && mode.is_table() &&
                 mode.as_table()->size() == 2 + size_t(bool(mode["label"])) &&
                 (!mode["label"] || mode["label"].is_string()) && (access == "cpu" || access == "gpu") &&
-                variants && variants->size() == 1 &&
+                variants && variants->size() <= 4 &&
                 std::regex_match(binary, std::regex("[a-z0-9][a-z0-9_-]{0,80}")), "Invalid CPU or GPU mode.");
+        unsigned char targets=1;
+        for (auto &[target,item]:*variants) {
+            auto name=target.str();
+            if (name=="linux-x86_64") continue;
+            int bit=name=="windows-x86_64" ? 2 : name=="macos-aarch64" ? 4 : name=="macos-x86_64" ? 8 : 0;
+            string filename=item.value_or("");
+            require(bit && std::regex_match(filename,std::regex(R"([a-z0-9][a-z0-9_-]{0,80}(\.exe)?)")),"Invalid target or filename.");
+            auto full="bin/"+string(name)+"/"+filename;
+            require(programs.insert(full).second && (source || files.contains(full)),"Missing or duplicate variant.");
+            targets|=bit;
+        }
         string path = "bin/linux-x86_64/" + binary;
-        require(files.contains(path) && programs.insert(path).second, "Missing or repeated native module.");
+        require((source || files.contains(path)) && programs.insert(path).second, "Missing or repeated native module.");
+        if (source) continue;
         const auto &elf = files.at(path);
         require(elf.size() >= 64 && elf.starts_with("\177ELF\2\1") && (elf[16] == 2 || elf[16] == 3) &&
                 !elf[17] && elf[18] == 62 && !elf[19], "Expected an x86-64 executable.");
         unsigned char mask = access == "cpu" ? 1 : 2;
-        p.modes.emplace(mode_name, Module{elf, mask});
+        p.modes.emplace(mode_name, Module{elf, mask, targets});
         p.capabilities |= mask;
     }
     std::set<string> declared;
@@ -184,7 +244,7 @@ Package verify(const string &raw, const string &key) {
                 declared.insert(file).second && files.contains(file) && utf8(files.at(file)), "Invalid resource.");
     }
     const auto &html = files.at("index.html");
-    require(files.size() == 2 + programs.size() + declared.size() && !html.empty() && utf8(html), "Unexpected files or encoding.");
+    require(files.size() == 2 + (source ? 0 : programs.size()) + declared.size() && !html.empty() && utf8(html), "Unexpected files or encoding.");
     std::regex include(R"(<!-- include ([a-z0-9_-]+\.(css|js)) -->)");
     std::set<string> used;
     size_t cursor = 0;
@@ -197,12 +257,28 @@ Package verify(const string &raw, const string &key) {
     }
     p.html += html.substr(cursor);
     require(used == declared, "Unused resource.");
+}
+
+Package check_source(std::map<string,string> files) {
+    Package p;
+    parse_package(p,std::move(files),true);
+    return p;
+}
+
+std::map<string,string> inventory(const Package &app) {
+    Package p;
+    return unpack(envelope(app.raw,app.trust,p));
+}
+
+Package verify(const string &raw, const string &key) {
+    Package p;
+    parse_package(p,unpack(envelope(raw,key,p)),false);
     p.raw = raw;
     return p;
 }
 
 void newer(const Package &before, const Package &after) {
-    require(before.schema == after.schema, "Save schema changed. Use the full browser for migration.");
+    require(before.trust == after.trust, "Approve new keys separately.");
     string data{5, char(before.id == after.id), char(before.publisher == after.publisher)};
     for (int i = 0; i < 3; ++i)
         for (auto n : {before.numbers[i], after.numbers[i]})
@@ -241,7 +317,7 @@ void Library::exec(const char *sql) {
 
 Library::Library(const string &root, string public_key) : key(std::move(public_key)), profile(std::filesystem::absolute(root)) {
     struct stat st{};
-    require(!key.empty() && !g_mkdir_with_parents(root.c_str(), 0700) &&
+    require(!g_mkdir_with_parents(root.c_str(), 0700) &&
             !lstat(root.c_str(), &st) && S_ISDIR(st.st_mode) && st.st_uid == getuid() && !(st.st_mode & 077),
             "Choose a private profile and a pinned publisher key.");
     try {
@@ -254,8 +330,22 @@ Library::Library(const string &root, string public_key) : key(std::move(public_k
              "save BLOB, cache BLOB);"
              "CREATE TABLE IF NOT EXISTS retained(slot INTEGER PRIMARY KEY, id BLOB, publisher BLOB, schema BLOB);"
              "CREATE TABLE IF NOT EXISTS location(slot INTEGER PRIMARY KEY, folder BLOB, token BLOB);"
+             "CREATE TABLE IF NOT EXISTS approval(slot INTEGER PRIMARY KEY,hash BLOB,trust BLOB);"
+             "CREATE TABLE IF NOT EXISTS signing(slot INTEGER PRIMARY KEY,id BLOB,trust BLOB);"
              "CREATE TABLE IF NOT EXISTS consent(singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
              "publisher BLOB, app_id BLOB, digest BLOB, mask INTEGER); COMMIT;");
+        Query approved(db,"SELECT hash,trust FROM approval WHERE slot=1");
+        if (approved.row()) {
+            exact=approved.blob(0);
+            require(key.empty() && exact.size()==64,"Expected an exact-file approval.");
+            key=approved.blob(1);
+        }
+        Query pin(db,"SELECT trust FROM signing WHERE slot=1");
+        if (pin.row()) {
+            auto approved=pin.blob(0);
+            if (!key.empty()) follows(approved,key);
+            key=approved;
+        }
     } catch (...) { sqlite3_close(db); throw; }
 }
 
@@ -265,19 +355,103 @@ std::optional<Package> Library::load(int slot) {
     Query query(db, "SELECT archive FROM app WHERE slot=?");
     sqlite3_bind_int(query.q, 1, slot);
     if (!query.row()) return {};
-    return verify(query.blob(0), key);
+    auto bytes=query.blob(0);
+    require(exact.empty() || digest(bytes)==exact,"The approved file changed.");
+    return verify(bytes, key);
 }
 
 Package Library::inspect(const string &path) {
-    auto candidate = verify(read_file(path), key);
-    if (auto active = load()) newer(*active, candidate);
+    auto candidate=proposal(read_file(path));
+    auto active=load();
+    require(!active || active->raw!=candidate.raw,"Already up to date.");
     return candidate;
+}
+
+Package Library::proposal(const string &raw) {
+    auto active=load();
+    require(exact.empty(),"Approval covers only this file. Remove and review the replacement.");
+    auto candidate=verify(raw, key.size()==32 ? key : transition_key(key,raw));
+    if (active && active->raw!=raw) {
+        if (candidate.generation>active->generation) {
+            require(unpack(envelope(raw,candidate.trust,candidate))==unpack(envelope(active->raw,key,*active)),
+                    "Rotate keys on unchanged application files first.");
+        } else newer(*active,candidate);
+    }
+    return candidate;
+}
+
+// Seed a new database before the profile is published. The first open moves
+// the live records into a vault under the final directory name.
+void Library::seed(const Package &app, bool local, const std::optional<string> &save,
+                   const std::optional<string> &cache,const std::optional<Package> &previous,
+                   const std::optional<string> &backup) {
+    require(!load() && retained_id().empty() && !load(2),"Migration needs an empty library.");
+    if (local) require(key.empty() && !previous,"Invalid file-specific approval.");
+    else if (app.generation) follows(app.trust,key);
+    else require(key==app.trust,"Publisher changed.");
+    auto checked=verify(app.raw,app.trust);
+    if (previous) {
+        auto old=verify(previous->raw,app.trust);
+        require(old.id==checked.id && old.publisher==checked.publisher,"Recovery identity changed.");
+    }
+    exec("BEGIN IMMEDIATE");
+    try {
+        auto add=[&](int slot,const Package &item,const std::optional<string> &data) {
+            Query write(db,"INSERT INTO app VALUES(?,?,?,?)");
+            sqlite3_bind_int(write.q,1,slot);
+            write.bind(2,item.raw);
+            if (data) write.bind(3,*data);
+            if (slot==1 && cache) write.bind(4,*cache);
+            write.row();
+        };
+        add(1,checked,save);
+        if (previous) add(2,*previous,backup);
+        if (local) {
+            Query pin(db,"INSERT INTO approval VALUES(1,?,?)");
+            pin.bind(1,digest(checked.raw)); pin.bind(2,app.trust); pin.row();
+        }
+        if (checked.generation) {
+            Query pin(db,"INSERT INTO signing VALUES(1,?,?)");
+            pin.bind(1,checked.id); pin.bind(2,checked.trust); pin.row();
+        }
+        exec("COMMIT");
+        key=app.trust;
+        if (local) exact=digest(checked.raw);
+    } catch (...) {
+        sqlite3_exec(db,"ROLLBACK",nullptr,nullptr,nullptr); throw;
+    }
+}
+
+void Library::rotate(const Package &candidate) {
+    auto next=proposal(candidate.raw);
+    require(load() && next.trust.size()>key.size(),"Expected a newer release key.");
+    exec("BEGIN IMMEDIATE");
+    try {
+        Query q(db,"INSERT OR REPLACE INTO signing VALUES(1,?,?)");
+        q.bind(1,next.id); q.bind(2,next.trust); q.row();
+        Query write(db,"UPDATE app SET archive=? WHERE slot=1");
+        write.bind(1,next.raw); write.row();
+        exec("DELETE FROM app WHERE slot=2; DELETE FROM consent; COMMIT;");
+        key.swap(next.trust);
+    } catch (...) {
+        sqlite3_exec(db,"ROLLBACK",nullptr,nullptr,nullptr);
+        throw;
+    }
+}
+
+bool Library::reset_needed(const Package &candidate) {
+    auto active=load();
+    if (!active || candidate.schema.empty()) return false;
+    auto value=record(*active,1);
+    if (!value) return false;
+    try { validate_save(candidate,*value); return false; }
+    catch (const std::exception &) { return true; }
 }
 
 #include "records.hpp"
 
 string Library::retained_id() {
-    Query read(db, "SELECT id FROM retained WHERE slot=1");
+    Query read(db, "SELECT id FROM retained WHERE slot=1 UNION ALL SELECT id FROM signing WHERE slot=1");
     return read.row() ? read.blob(0) : "";
 }
 
@@ -300,7 +474,7 @@ void Library::remove(const Package &app, bool erase) {
         require(!lstat((path + "/records.sqlite").c_str(), &st), "Cannot inspect active data.");
         exec("BEGIN IMMEDIATE");
         try {
-            exec("DELETE FROM main.app; DELETE FROM main.consent; DELETE FROM main.retained;");
+            exec("DELETE FROM main.approval; DELETE FROM main.app; DELETE FROM main.consent; DELETE FROM main.retained;");
             if (erase) {
                 exec("DELETE FROM vault.records; DELETE FROM main.location;");
             } else {
@@ -312,6 +486,7 @@ void Library::remove(const Package &app, bool erase) {
                 keep.row();
             }
             exec("COMMIT");
+            if (!exact.empty()) { exact.clear(); if (!app.generation) key.clear(); }
         } catch (...) {
             sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr);
             throw;
@@ -320,12 +495,16 @@ void Library::remove(const Package &app, bool erase) {
     if (erase) remove_store(path, st);
 }
 
-void Library::replace(const Package &candidate, bool restore) {
-    auto checked = verify(candidate.raw, key);
+void Library::replace(const Package &candidate, bool restore, bool reset, bool local) {
+    require(exact.empty() && (!local || (!load() && !restore)),"Local approval is limited to a fresh installation.");
+    auto trust = local ? candidate.trust : key;
+    if (!local && trust.size()>1984 && !load()) trust=transition_key(trust,candidate.raw);
+    auto checked = verify(candidate.raw,trust);
+    if (local && !key.empty()) follows(checked.trust,key);
     auto active = load();
     Attachment store(db);
     if (active) store.connect(*active, folder(*active));
-    else if (!retained_id().empty()) {
+    else if (!retained_id().empty() && !current_folder(db).empty()) {
         check_reinstall(checked);
         store.connect(checked, current_folder(db));
     }
@@ -346,17 +525,34 @@ void Library::replace(const Package &candidate, bool restore) {
             write.bind(1, checked.raw);
             write.row();
         }
+        if (!restore && active && !checked.schema.empty()) {
+            Query read(db,"SELECT save FROM app WHERE slot=1");
+            if (read.row() && sqlite3_column_type(read.q,0)!=SQLITE_NULL) {
+                if (reset) exec("UPDATE app SET save=NULL WHERE slot=1");
+                else validate_save(checked,read.blob(0));
+            }
+        }
         if (active) exec("UPDATE vault.records SET (save,cache)=(SELECT save,cache FROM app WHERE slot=1);"
                          "UPDATE app SET save=NULL,cache=NULL WHERE slot=1;");
         // Neither the new slot nor a restored snapshot inherits native authority.
+        if (checked.generation && !active) {
+            Query floor(db,"INSERT OR REPLACE INTO signing VALUES(1,?,?)");
+            floor.bind(1,checked.id); floor.bind(2,checked.trust); floor.row();
+        }
+        if (local) {
+            Query approve(db,"INSERT INTO approval VALUES(1,?,?)");
+            approve.bind(1,digest(checked.raw)); approve.bind(2,checked.trust); approve.row();
+        }
         exec("DELETE FROM retained; DELETE FROM consent; COMMIT;");
+        key.swap(checked.trust);
+        if (local) exact=digest(checked.raw);
     } catch (...) {
         sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr);
         throw;
     }
 }
 
-// Keep this policy version in sync with host/grants.py. Changing it requires fresh consent.
+// A new sandbox policy version requires fresh consent.
 static string grant_binding(const Package &app) {
     auto *hex = g_compute_checksum_for_data(G_CHECKSUM_SHA256,
         reinterpret_cast<const unsigned char *>(app.raw.data()), app.raw.size());

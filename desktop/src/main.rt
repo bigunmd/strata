@@ -33,6 +33,11 @@ const INSTALL: u8 = 27;
 const REMOVE: u8 = 28;
 const BROWSE: u8 = 29;
 const BIND: u8 = 30;
+const LINK: u8 = 31;
+const CHANNEL: u8 = 32;
+const CHECK: u8 = 33;
+const UPGRADE: u8 = 34;
+const ACCESS: u8 = 35;
 const ROWS: u8 = 3;
 // Three visible cards plus up to five off-page owners. Never recycle a live handle.
 const APPS: u8 = 8;
@@ -52,6 +57,9 @@ struct Model {
     outcome: u8,
     ticket: u8,
     requested: u8,
+    manual: bool,
+    legacy: [u8; 8],
+    channels: [u8; 8],
     authorized: u8,
     device: u8,
     rows: [u8; 3],
@@ -194,6 +202,7 @@ fn consent(m: &mut Model, event: u8, slot: u8, selected: u8) -> bool {
             return true;
         }
     }
+    if m.manual { return true; }
     let allowed = (existing | added) & m.requested;
     authorize(m, slot, allowed);
     true
@@ -214,6 +223,7 @@ fn submit(m: &mut Model, slot: u8, mask: u8) -> bool {
         authorize(m, slot, mask);
     } else {
         m.pending = slot;
+        m.manual = false;
         m.requested = mask;
         view::prompt(m, slot, missing);
     }
@@ -243,7 +253,11 @@ fn callback(m: &mut Model, event: u8, arg: u8) -> bool {
             i += 1;
         }
         let format = core::next_byte();
-        let caps = core::next_byte();
+        let spec = core::next_byte();
+        if spec < 0 || spec > 15 { return false; }
+        let caps = spec % 4;
+        m.legacy[index as usize] = ((spec / 4) % 2) as u8;
+        m.channels[index as usize] = (spec / 8) as u8;
         let saved = core::next_byte();
         if saved < 0 || saved > 3 || (saved & caps) != saved { return false; }
         m.remembered[index as usize] = saved as u8;
@@ -264,14 +278,14 @@ fn callback(m: &mut Model, event: u8, arg: u8) -> bool {
         return true;
     }
     if event == REVOKE && m.pending == 0 { return revoke(m, arg % 16, arg / 16); }
-    if event == INSTALL || event == BROWSE {
+    if event == INSTALL || event == LINK || event == BROWSE {
         if m.active != LIBRARY || m.pending != 0 { return false; }
-        if event == INSTALL { view::manage(m, INSTALL, APPS); return true; }
+        if event != BROWSE { view::manage(m, event, APPS); return true; }
         if (arg != 1 && arg != 2) || (arg & m.nav) == 0 { return false; }
         view::browse(arg);
         return true;
     }
-    let card = event == PACKAGE || event == REVIEW || event == RESTORE || event == FILES || event == REMOVE;
+    let card = event == PACKAGE || event == REVIEW || event == CHANNEL || event == RESTORE || event == FILES || event == REMOVE;
     if card && (arg >= ROWS || m.active != LIBRARY || m.pending != 0) { return false; }
     let slot = if card { m.rows[arg as usize] } else { arg % 8 };
     if card && (slot >= APPS || m.catalog[slot as usize] < 2) { return false; }
@@ -279,6 +293,22 @@ fn callback(m: &mut Model, event: u8, arg: u8) -> bool {
     if !card && slot > TASKS { return false; }
     if !card && slot == TASKS && event != SELECT && event != CLOSE { return false; }
     if m.pending != 0 { return consent(m, event, slot, flags); }
+    if event == ACCESS && slot != 0 && m.active == slot && live(m, slot) {
+        let app = m.page[slot as usize];
+        if app < PACKAGE || m.legacy[(app - PACKAGE) as usize] == 0 || flags == 0 || flags > 2 ||
+            m.running != 0 || m.ticket != 0 || (flags & access(m, slot)) != 0 ||
+            (flags & m.capabilities[(app - PACKAGE) as usize]) == 0 { return false; }
+        m.manual = true;
+        m.pending = slot;
+        m.requested = flags;
+        view::prompt(m, slot, flags);
+        return true;
+    }
+    if event == CHECK || event == UPGRADE {
+        if slot == 0 || slot != m.active || !live(m, slot) || m.page[slot as usize] < PACKAGE || m.running != 0 || m.detached != 0 || m.ticket != 0 { return false; }
+        view::manage(m, event, m.page[slot as usize] - PACKAGE);
+        return true;
+    }
     if event == SUBMIT && live(m, slot) { return submit(m, slot, flags); }
     if event == REDEEM && slot != 0 && m.ticket == slot && m.running == 0 {
         let device = flags % 4;
@@ -361,7 +391,7 @@ fn main() -> u8 {
     let mut m = Model {
         page: [0u8; 7], grant: [0u8; 7], active: 0,
         pending: 0, running: 0, owner: 0, detached: 0, stopping: false, outcome: 0,
-        ticket: 0, requested: 0, authorized: 0, device: 0, rows: [8u8; 3], nav: 0, catalog: [0u8; 8], title: [0u8; 768],
+        ticket: 0, requested: 0, manual: false, legacy: [0u8; 8], channels: [0u8; 8], authorized: 0, device: 0, rows: [8u8; 3], nav: 0, catalog: [0u8; 8], title: [0u8; 768],
         address: [0u8; 512], formats: [0u8; 8], capabilities: [0u8; 8], remembered: [0u8; 8],
     };
     view::layout();

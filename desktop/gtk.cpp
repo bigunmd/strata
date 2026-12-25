@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <map>
 #include <regex>
+#include <glib-unix.h>
 
 namespace desktop {
 // Mirror the wire values in desktop/src/main.rt. Button events are bound by Rattle.
@@ -15,7 +16,7 @@ enum Event : Byte {
     Start = 0, App = 1, Kit = 2, Select = 3, Close = 4, Next = 5, Back = 6, Submit = 7,
     Once = 8, Session = 9, Deny = 10, Finish = 12, Return = 13, Stop = 14, Quit = 15,
     CloseActive = 16, Failure = 17, Installed = 18, Review = 19, Restore = 20, Sync = 21,
-    Redeem = 22, Release = 23, Remember = 24, ShowTasks = 25, Files = 26, Install = 27, Remove = 28, Browse = 29, Bind = 30
+    Redeem = 22, Release = 23, Remember = 24, ShowTasks = 25, Files = 26, Install = 27, Remove = 28, Browse = 29, Bind = 30, Link = 31, Channel = 32, Check = 33, Upgrade = 34
 };
 static Byte worker, pending;
 static GtkWidget *cpu_check, *gpu_check;
@@ -33,6 +34,7 @@ static void send(Byte id, const string &object) {
 }
 
 #include "bridge.hpp"
+#include "handoff.hpp"
 
 static void error(Byte id, const string &message) {
     if (signed_tab[id]) {
@@ -140,6 +142,7 @@ static void ask(Byte id, Frame &frame) {
     gtk_dialog_set_default_response(GTK_DIALOG(prompt), GTK_RESPONSE_CANCEL);
     g_signal_connect(prompt, "response", G_CALLBACK(decision), nullptr);
     gtk_widget_show_all(prompt);
+    if (signed_tab[id] && !signed_tab[id]->installed->actions) gtk_widget_hide(once);
 }
 
 static void submit(WebKitUserContentManager *sender, WebKitJavascriptResult *message, gpointer data) {
@@ -216,7 +219,8 @@ static bool dispatch(Byte event, Byte slot) {
         const auto &app = *entries[slot / 4].installed;
         memcpy(input + 98, app.id.data(), app.id.size());
         input[162] = app.generation ? 2 : 1;
-        input[163] = app.capabilities;
+        input[163] = app.capabilities | (app.actions ? 0 : 4) |
+            (!entries[slot/4].library->local_only() ? 8 : 0);
         input[164] = entries[slot / 4].library->access(app);
     }
     if (event && !g_output_stream_write_all(g_subprocess_get_stdin_pipe(controller),
@@ -299,6 +303,12 @@ static bool dispatch(Byte event, Byte slot) {
     }
     if (parents.size() != 1 || frame.pos != frame.used) g_error("Invalid display frame");
     if (!storage_error.empty()) message(storage_error);
+    if (legacy_run) {
+        auto id=legacy_run;
+        legacy_run=0;
+        auto device=signed_tab[id]->installed->modes.at(selected).capability;
+        if (!dispatch(Redeem,id+8*device)) stopped(id);
+    }
     if (review_request) manage(*review_request);
     if (files) files->open();
     if (browse) render_page(browse == 1 ? page_number - 1 : page_number + 1);
@@ -347,6 +357,8 @@ static void start() {
     dispatch(Start, 0);
     gtk_widget_show(window);
     open_library();
+    if (auto *id=g_getenv("STRATA_OPEN_APP")) open_named(id);
+    if (g_getenv("STRATA_DEMO_TRANSFER")) start_handoff();
 }
 
 static int shutdown_controller() {
@@ -358,6 +370,7 @@ static int shutdown_controller() {
 
 #ifndef STRATA_TEST
 int main(int argc, char **argv) {
+    signal(SIGPIPE,SIG_IGN);
     gtk_init(&argc, &argv);
     desktop::start();
     gtk_main();

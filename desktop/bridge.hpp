@@ -75,12 +75,14 @@ static string choose_package(unsigned index, bool update) {
 struct ReviewText { Byte kind; Byte index; string action, detail, warning; };
 static bool review(const Package &app, const ReviewText &text) {
     auto &action = text.action;
-    auto installed = text.kind == Install ? nullptr : entries[text.index].installed;
+    auto installed = (text.kind == Install || text.kind == Link) ? nullptr : entries[text.index].installed;
     string heading = action + " " + app.caption() + "?";
     string access = app.capabilities == 3 ? "CPU + GPU" : app.capabilities == 2 ? "GPU" : "CPU";
     string signing = app.generation ? "Ed25519 + ML-DSA-65, generation " + std::to_string(app.generation) : "Ed25519";
     string note = app.id + "  /  Linux x86-64  /  " + access + "\n" + signing + "\nPublisher SHA-256\n" +
                   app.publisher.substr(0, 32) + "\n" + app.publisher.substr(32) + "\n\n";
+    note += std::to_string(app.raw.size()) + " bytes\n";
+    if (!app.channel.empty()) note += "Updates: " + app.channel + "\n";
     if (installed) note += "Current version: " + installed->caption() + "\n";
     note += text.detail + "\n" + text.warning;
     review_dialog = gtk_message_dialog_new(GTK_WINDOW(window), GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION,
@@ -97,28 +99,45 @@ static bool review(const Package &app, const ReviewText &text) {
 }
 
 #include "files.hpp"
+#include "release.hpp"
 
 static GtkWidget *delete_save;
 
 // An installation always starts with a verified candidate under an existing pin.
 // Reuse a retained save only through its original library and verified identity.
-static void install_file(const ReviewText &text) {
-    if (publishers.empty()) throw std::runtime_error("No trusted publisher configured.");
-    unsigned suggestion = publishers.begin()->first;
-    for (const auto &[pin,key] : publishers) {
-        if (std::none_of(catalog.begin(), catalog.end(), [pin](const Listing &i){return i.installed && i.pin == pin;})) {
-            suggestion = pin;
-            break;
+static void announce(const char *state);
+static void install_file(const ReviewText &text,string raw={},string origin={}) {
+    string path;
+    if (text.kind==Link) {
+        auto fetched=retrieve(origin);
+        if (!fetched) return;
+        origin += "\n"+fetched->transport+"\n";
+        raw=std::move(fetched->raw);
+    } else if (raw.empty()) {
+        unsigned suggestion=publishers.empty()?0:publishers.begin()->first;
+        for (const auto &[pin,key] : publishers) {
+            if (std::none_of(catalog.begin(),catalog.end(),[pin](const Listing &i){return i.installed && i.pin==pin;})) {
+                suggestion=pin; break;
+            }
         }
+        path=choose_package(suggestion,false);
+        if (path.empty()) return;
+        raw=read_file(path);
     }
-    auto path = choose_package(suggestion, false);
-    if (path.empty()) return;
-    string raw = read_file(path);
     std::optional<Package> candidate;
     unsigned pin = 0;
     for (const auto &[source, key] : publishers) {
-        try { candidate = verify(raw, key); pin = source; break; }
+        try {
+            candidate=verify(raw,key.size()==32 ? key : transition_key(key,raw));
+            pin=source;
+            break;
+        }
         catch (const std::exception &) { continue; }
+    }
+    if (!candidate && !path.empty()) {
+        candidate=local_review(raw,path);
+        if (!candidate) return;
+        pin=local_pin;
     }
     if (!candidate) throw std::runtime_error("No configured publisher verified this package. Check the file and signing key.");
     auto &app = *candidate;
@@ -127,22 +146,24 @@ static void install_file(const ReviewText &text) {
         throw std::runtime_error("Already installed. Use the update arrow on its card.");
     bool reinstall = found != catalog.end();
     string folder = reinstall ? found->path : legacy_path(pin);
-    if (reinstall && publishers.at(found->pin) != publishers.at(pin))
+    if (pin==local_pin && !reinstall) folder=root+"/approved-"+app.id;
+    if (reinstall && found->pin!=pin)
         throw std::runtime_error("This save belongs to a different publisher.");
     if (!reinstall && std::any_of(catalog.begin(), catalog.end(), [&](auto &i){return i.path == folder;}))
         folder = root + "/app-" + std::to_string(pin+1) + "-" + app.id;
     auto prompt = text;
     if (reinstall) prompt.detail = "Reuse this app's saved data. Native permissions will start off.";
+    prompt.detail=origin+prompt.detail;
     if (!review(app, prompt)) return;
     {
         Entry *bound = nullptr;
         for (auto &entry : entries) if (entry.path == folder) bound = &entry;
         if (bound && in_use(*bound)) throw std::runtime_error("Close this app first.");
-        auto fresh = bound ? nullptr : std::make_unique<Library>(folder, publishers.at(pin));
+        auto fresh = bound ? nullptr : std::make_unique<Library>(folder, pin_key(pin));
         Library &db = bound ? *bound->library : *fresh;
         if (db.load()) throw std::runtime_error("Installation changed. Reopen the library.");
         db.check_reinstall(app);
-        db.replace(app);
+        db.replace(app,false,false,pin==local_pin);
         if (bound) refresh(Byte(bound-entries));
     }
     if (reinstall) found->installed = true;
@@ -153,6 +174,7 @@ static void install_file(const ReviewText &text) {
         if (item.installed) ++offset;
     }
     render_page(offset/3);
+    announce("idle");
 }
 
 static void remove_file(Entry &entry, const ReviewText &text) {
@@ -183,29 +205,35 @@ static void remove_file(Entry &entry, const ReviewText &text) {
     auto item = std::find_if(catalog.begin(), catalog.end(), [&](const auto &i){return i.path == entry.path;});
     if (item == catalog.end() || in_use(entry)) throw std::runtime_error("App in use. Try again.");
     db.remove(app, erase);
-    if (erase) catalog.erase(item);
+    if (erase && db.retained_id().empty()) catalog.erase(item);
     else item->installed = false;
     refresh(Byte(&entry-entries));
     render_page(page_number);
+    announce("idle");
 }
 
 static void manage(const ReviewText &text) {
+    if (reviewing) return;
+    reviewing=true;
+    struct End { ~End(){ reviewing=false; } } end;
+    Json::Value response;
+    auto sender=sdk_sender;
+    auto *original=sender ? pages[sender] : nullptr;
+    if (original) g_object_ref(original);
     try {
-        if (text.kind == Install) { install_file(text); return; }
-        auto &entry = entries[text.index];
-        auto &library = entry.library;
-        if (!entry.current() || in_use(entry)) throw std::runtime_error("Close all app tabs and check the installation.");
-        if (text.kind == Remove) { remove_file(entry, text); return; }
-        bool restore = text.kind == Restore;
-        string path = restore ? "" : choose_package(entry.pin, true);
-        if (!restore && path.empty()) return;
-        auto candidate = restore ? library->load(2) : std::optional<Package>(library->inspect(path));
-        if (!candidate) throw std::runtime_error("Missing recovery copy.");
-        if (review(*candidate, text)) {
-            library->replace(*candidate, restore);
-            refresh(text.index);
-        }
-    } catch (const std::exception &e) { message(e.what()); }
+        if (text.kind == Install || text.kind == Link) { install_file(text); return; }
+        auto &entry=entries[text.index];
+        if (!entry.current() || (!sender && in_use(entry))) throw std::runtime_error("Close all app tabs and check the installation.");
+        if (text.kind==Remove) { remove_file(entry,text); return; }
+        release_request(entry,text,response["update"]);
+    } catch (const std::exception &e) {
+        if (sender) response["update"]["error"]=e.what();
+        else message(e.what());
+    }
+    if (original) {
+        if (pages[sender]==original) reply(sender,response);
+        g_object_unref(original);
+    }
 }
 
 static void reply(Byte id, const Json::Value &value) {
@@ -227,7 +255,13 @@ static void sdk_error(Byte id, const string &reason) {
     reply(id, response);
 }
 
+static Byte legacy_run;
 static void issue(Byte id, Byte allowed) {
+    if (!signed_tab[id]->installed->actions) {
+        if (allowed) legacy_run=id;
+        else {Json::Value error; error["error"]="Permission denied."; reply(id,error);}
+        return;
+    }
     auto &ticket = tickets[id];
     ticket = {};
     Json::Value response;
@@ -304,17 +338,43 @@ static void receive(Byte id, const string &payload) {
             Json::Value info;
             info["restore"] = Json::Value();
             info["actionAPI"] = info["storageAPI"] = 1;
+            if (!installed->channel.empty() && !signed_tab[id]->library->local_only()) info["updateAPI"]=1;
             info["version"] = installed->version;
             reply(id, info);
             if (displayed_grants[id]) notify_access(id);
         } else if (type == "storage") storage(id, msg);
+        else if (type=="updates") {
+            if (!reviewing && !pending && !sdk_sender && msg.size()==2 &&
+                (msg["action"]=="check" || msg["action"]=="review") && !installed->channel.empty()) {
+                sdk_sender=id;
+                bool ok=dispatch(msg["action"]=="check" ? Check : Upgrade,id);
+                sdk_sender=0;
+                if (ok) return;
+            }
+            Json::Value response;
+            response["update"]["error"]="Select this app and finish other tasks first.";
+            reply(id,response);
+        } else if (reviewing) sdk_error(id,"Finish the package review first.");
         else if (pending) sdk_error(id, "A native permission request is pending.");
         else if (type == "finish") {
             if (!tickets[id].nonce.empty() && msg["ticket"] == tickets[id].nonce) {
                 dispatch(Release, id);
                 tickets[id] = {};
             }
-        } else if (type == "authorize") {
+        } else if (!installed->actions && type=="run") {
+            if (!msg["mode"].isString() || !msg["input"].isString() || !installed->modes.contains(msg["mode"].asString()))
+                throw std::runtime_error("Invalid legacy request.");
+            auto name=msg["mode"].asString();
+            auto mask=installed->modes.at(name).capability;
+            auto input=msg["input"].asString();
+            if (!(displayed_grants[id]&mask) || input.empty() || input.size()>1024 || !signed_tab[id]->current()) {
+                Json::Value error; error["error"]="Check input and native permission."; reply(id,error); return;
+            }
+            selected=name;
+            request=input;
+            if (!dispatch(Submit,id+8*mask)) stopped(id);
+            request.clear();
+        } else if (installed->actions && type == "authorize") {
             if (!msg["modes"].isArray() || msg["modes"].empty() || msg["modes"].size() > 8 ||
                 !msg["input"].isString() || !signed_tab[id]->current())
                 throw std::runtime_error("Invalid native request.");

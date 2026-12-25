@@ -1,6 +1,6 @@
 //! Widget tree and later patches. Each frame ends in zero. Only this module
 //! chooses composition, labels, click targets, visibility and button states.
-use crate::{Model, APP, KIT, PACKAGE, APPS, REVIEW, RESTORE, SELECT, CLOSE, REVOKE, RETURN, STOP, FAILURE, LIMIT, TASKS, SHOW_TASKS, FILES, INSTALL, REMOVE, BROWSE, ROWS};
+use crate::{Model, APP, KIT, PACKAGE, APPS, REVIEW, RESTORE, SELECT, CLOSE, REVOKE, RETURN, STOP, FAILURE, LIMIT, TASKS, SHOW_TASKS, FILES, INSTALL, REMOVE, BROWSE, ACCESS, LINK, CHANNEL, ROWS};
 
 const OPEN_PACKAGE: u8 = 31;
 const REVIEW_BUTTON: u8 = 32;
@@ -136,11 +136,15 @@ fn permission(m: &Model, id: u8, scope: u8, device: u8) {
     if state == 0 { visible(id, false); return; }
     pair(26, id);
     byte(state);
-    if state == 3 || state == 5 { pair(REVOKE, 16 * device + scope); }
+    let page = m.page[m.active as usize];
+    let manual = state == 2 && scope == APPS && page >= PACKAGE && m.legacy[(page - PACKAGE) as usize] == 1;
+    if manual { pair(ACCESS, m.active + device * 8); }
+    else if state == 3 || state == 5 { pair(REVOKE, 16 * device + scope); }
     else { pair(0, 0); }
     if device == 1 { part(b"CPU: "); } else { part(b"GPU: "); }
     if state == 5 { text(b"remembered for this app until revoked or replaced. Revoke in all tabs."); }
     else if state == 4 { text(b"this action only. No permission saved."); }
+    else if manual { text(b"no access. Select Allow to enable this mode for an older app."); }
     else if state == 2 { text(b"no access. Strata will ask before use."); }
     else if scope == APPS { text(b"allowed until this tab closes. Revoke for future runs."); }
     else { text(b"allowed in open tabs. Revoke in all tabs."); }
@@ -220,6 +224,8 @@ fn packages(index: u8) {
     button(FOLDER + index, FILES, index); text(b"action"); text(b"");
     pair(28, FOLDER + index); byte(3); text(b"Storage and files");
     button(RESTORE_BUTTON + offset, RESTORE, index); text(b"action"); text(b"Restore");
+    button(77 + index, CHANNEL, index); text(b"action"); text(b"");
+    pair(28, 77 + index); byte(5); text(b"Check for updates or enter an HTTPS release link");
     button(REVIEW_BUTTON + offset, REVIEW, index); text(b"action"); text(b"Install");
     button(OPEN_PACKAGE + offset, PACKAGE, index); text(b"install"); text(b"Open");
     end();
@@ -266,6 +272,8 @@ fn package_state(m: &Model, room: bool, index: u8) {
     if handle >= APPS { return; }
     let busy = crate::package_open(m, handle);
     enabled(OPEN_PACKAGE + offset, room);
+    visible(77 + index, m.channels[handle as usize] == 1);
+    enabled(77 + index, !busy);
     enabled(REVIEW_BUTTON + offset, !busy);
     enabled(RESTORE_BUTTON + offset, !busy);
     enabled(67 + index, !busy);
@@ -284,13 +292,14 @@ fn package_state(m: &Model, room: bool, index: u8) {
 
 #[unconfined]
 pub fn layout() {
-    byte(10); text(b"Strata Browser - Native preview");
+    byte(10); text(b"Strata Browser");
     rail();
     byte(11);
     column(16, true); text(b"library");
     column(10, false); text(b"catalog");
     row(0, 12, false); text(b"library-header");
     label(0, true); text(b"headline"); text(b"App library");
+    button(76, LINK, 0); text(b"action"); text(b"Install from link");
     button(70, INSTALL, 0); text(b"install"); text(b"Install app...");
     end();
     label(75, false); text(b"hint"); text(b"Some apps are unavailable. Check the publisher keys and profile before installing.");
@@ -473,7 +482,7 @@ pub fn manage(m: &Model, action: u8, index: u8) {
     } else if action == RESTORE {
         text(b"Restore");
         text(b"Switch the app and its save together. The current copy becomes the recovery copy.");
-    } else if action == REVIEW {
+    } else if action != INSTALL && action != LINK {
         text(b"Update");
         text(b"Keep the save and start with an empty cache. The current version replaces any previous recovery copy.");
     } else {

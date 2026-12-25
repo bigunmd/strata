@@ -35,7 +35,7 @@ using Progress = std::function<void(string)>;
 inline Result invoke(char **argv, const string &input, const std::atomic_bool &cancel,
                      const Progress &progress = {}) {
     Pipe in, out, err;
-    if (cancel || input.size() > 2048 || in.fd[0] < 0 || out.fd[0] < 0 || err.fd[0] < 0 ||
+    if (cancel || input.size() > 6144 || in.fd[0] < 0 || out.fd[0] < 0 || err.fd[0] < 0 ||
         fcntl(out.fd[0], F_SETFL, O_NONBLOCK) < 0 || fcntl(err.fd[0], F_SETFL, O_NONBLOCK) < 0) return {};
     posix_spawnattr_t attr;
     posix_spawn_file_actions_t actions;
@@ -125,8 +125,14 @@ inline Result calculate(const string &input, const std::atomic_bool &cancel, con
     string frame{3, char(app ? 2 : 1), 1, 1, char(grant), char(app ? app->modes.size() : 1)};
     frame += name(mode);
     if (app) {
-        for (const auto &[key, row] : app->modes)
-            frame += name(key) + string{1, char(row.capability), char(!row.executable.empty())};
+        int count=0;
+        for (const auto &[key, row] : app->modes) {
+            for (int bit:{1,2,4,8}) if (row.targets & bit) {
+                frame+=name(key)+string{char(bit),char(row.capability),char(bit!=1 || !row.executable.empty())};
+                ++count;
+            }
+        }
+        frame[5]=char(count);
     } else frame += string{0, 1, 1, char(g_file_test(module, G_FILE_TEST_IS_EXECUTABLE))};
     frame.push_back(char(input.size() & 255));
     frame.push_back(char(input.size() >> 8));
@@ -134,12 +140,19 @@ inline Result calculate(const string &input, const std::atomic_bool &cancel, con
     auto choice = invoke(check, frame + input, cancel);
     if (choice.code || choice.data.size() != 2 || choice.data[0] != 3) return {};
     size_t index = static_cast<unsigned char>(choice.data[1]);
-    if (!index || index > (app ? app->modes.size() : 1)) return {};
+    if (!index || index > static_cast<unsigned char>(frame[5])) return {};
     const Module *selected = nullptr;
     if (app) {
-        auto row = std::next(app->modes.begin(), index - 1);
-        if (row->first != mode) return {};
-        selected = &row->second;
+        size_t expected=1;
+        for (const auto &[key,row]:app->modes) {
+            if (key==mode) {
+                if (expected!=index || !(row.targets&1) || row.executable.empty()) return {};
+                selected=&row;
+                break;
+            }
+            for (int bit:{1,2,4,8}) if (row.targets&bit) ++expected;
+        }
+        if (!selected) return {};
     }
     gchar *uuid = g_uuid_string_random();
     string unit = "--unit=strata-" + string(uuid) + ".scope";

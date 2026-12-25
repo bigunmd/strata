@@ -19,7 +19,7 @@ enum Operation : Byte {
     Indicator = 26, Persist = 27, IconAction = 28, Menu = 29, Table = 30, TaskState = 31, FilesPanel = 32, BrowsePage = 33
 };
 static GSubprocess *controller;
-static GtkWidget *window, *stack, *prompt, *pages[7], *widgets[76];
+static GtkWidget *window, *stack, *prompt, *pages[7], *widgets[80];
 static std::vector<GtkWidget *> parents;
 static bool dispatch(Byte event, Byte slot);
 
@@ -99,7 +99,7 @@ static void click(GtkButton *button, gpointer data) {
     gtk_container_add(GTK_CONTAINER(panel), label);
     auto action = g_object_get_data(G_OBJECT(item), "action");
     if (action) {
-        string title = "Revoke " + string(gtk_button_get_label(button));
+        string title = (GPOINTER_TO_UINT(action)>>8 == 35 ? "Allow " : "Revoke ") + string(gtk_button_get_label(button));
         auto *revoke = gtk_button_new_with_label(title.c_str());
         g_signal_connect(revoke, "clicked", G_CALLBACK(click), action);
         gtk_container_add(GTK_CONTAINER(panel), revoke);
@@ -134,7 +134,7 @@ static void status_icon(GtkWidget *w, Byte op, Frame &frame) {
         gtk_widget_set_name(w, state == 4 ? "discard" : "icon-action");
         gtk_button_set_label(GTK_BUTTON(w), nullptr);
         image = gtk_image_new_from_icon_name(state == 1 ? "view-refresh-symbolic" : state == 2 ? "edit-undo-symbolic" :
-                                             state == 3 ? "folder-symbolic" : "user-trash-symbolic",
+                                             state == 5 ? "folder-download-symbolic" : state == 3 ? "folder-symbolic" : "user-trash-symbolic",
                                              GTK_ICON_SIZE_MENU);
     } else if (state == 1) {
         gtk_widget_set_name(w, "shield");

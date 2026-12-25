@@ -15,4 +15,4 @@ tar -xzf "$file"
 cd "openssl-$version"
 ./Configure linux-x86_64 no-shared no-tests no-module no-autoload-config
 make -j"${JOBS:-8}" build_generated
-make -j"${JOBS:-8}" libcrypto.a
+make -j"${JOBS:-8}" libcrypto.a libssl.a

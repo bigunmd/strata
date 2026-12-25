@@ -288,6 +288,8 @@ static void check_stop() {
 }
 
 #include "native_library.hpp"
+#include "native_release.hpp"
+#include "native_signing.hpp"
 #include "native_files.hpp"
 #include "native_lab.hpp"
 #include "native_catalog.hpp"
@@ -337,6 +339,9 @@ int main(int argc, char **argv) {
         gtk_main();
         return shutdown_controller();
     }
+    bool local = argc == 2 && string(argv[1]) == "--local";
+    bool signing = argc == 2 && string(argv[1]) == "--signing";
+    bool network = argc == 2 && string(argv[1]) == "--https";
     bool many = argc == 2 && string(argv[1]) == "--catalog";
     bool lab = argc == 2 && string(argv[1]) == "--lab";
     g_unsetenv("STRATA_NATIVE_KEY_3");
@@ -352,9 +357,9 @@ int main(int argc, char **argv) {
     gtk_init(&argc, &argv);
     start();
     bool sdk = argc == 2 && string(argv[1]) == "--package";
-    g_timeout_add(330, many ? exercise_catalog : lab ? lab_exercise : sdk ? sdk_exercise : exercise, nullptr);
+    g_timeout_add(330, local ? local_exercise : signing ? signing_exercise : network ? network_exercise : many ? exercise_catalog : lab ? lab_exercise : sdk ? sdk_exercise : exercise, nullptr);
     gtk_main();
-    g_assert(!worker && (many || lab || sdk || closing));
+    g_assert(!worker && (local || signing || network || many || lab || sdk || closing));
     int status = shutdown_controller();
     if (many) {
         for (auto &entry : entries) entry = {};
@@ -388,11 +393,15 @@ int main(int argc, char **argv) {
     }
     library.reset();
     entries[1].library.reset();
+    if (local) {
+        unlink((string(root)+"/approved-pressure-lab/native.sqlite").c_str());
+        rmdir((string(root)+"/approved-pressure-lab").c_str());
+    }
     unlink((string(root) + "/entry-2/native.sqlite").c_str());
     rmdir((string(root) + "/entry-2").c_str());
     unlink((string(root) + "/native.sqlite").c_str());
     rmdir(root);
     g_free(root);
-    if (!lab && !sdk && !status) g_print("OK: layout, duplicate tabs, grants, job return, stop, retry, limits and shutdown\n");
+    if (!local && !signing && !network && !lab && !sdk && !status) g_print("OK: layout, duplicate tabs, grants, job return, stop, retry, limits and shutdown\n");
     return status;
 }
