@@ -1,6 +1,6 @@
 //! Widget tree and later patches. Each frame ends in zero. Only this module
 //! chooses composition, labels, click targets, visibility and button states.
-use crate::{Model, APP, KIT, PACKAGE, APPS, REVIEW, RESTORE, SELECT, CLOSE, REVOKE, RETURN, STOP, FAILURE, LIMIT};
+use crate::{Model, APP, KIT, PACKAGE, APPS, REVIEW, RESTORE, SELECT, CLOSE, REVOKE, RETURN, STOP, FAILURE, LIMIT, TASKS, SHOW_TASKS, FILES};
 
 const OPEN_PACKAGE: u8 = 31;
 const REVIEW_BUTTON: u8 = 32;
@@ -13,14 +13,13 @@ const SHIELD: u8 = 1;
 const ADDRESS: u8 = 2;
 const CPU: u8 = 3;
 const GPU: u8 = 4;
-const TASK: u8 = 5;
-const STOP_BUTTON: u8 = 6;
+const TASK_LINK: u8 = 5;
 const OPEN_APP: u8 = 7;
 const OPEN_KIT: u8 = 8;
 const INFO: u8 = 9;
 const HEADER: u8 = 10;
 const TITLE: u8 = 20;
-const STATUS: u8 = 30;
+const FOLDER: u8 = 64;
 
 #[unconfined]
 fn byte(value: u8) {
@@ -161,6 +160,10 @@ fn rail() {
         end();
         i += 1;
     }
+    row(HEADER + TASKS, 0, false); text(b"header");
+    button(TITLE + TASKS, SELECT, TASKS); text(b"select"); text(b"Task Manager");
+    button(0, CLOSE, TASKS); text(b"close"); text(b"Close Task Manager");
+    end();
     button(0, SELECT, 0); text(b"plus"); text(b"Open app library");
     end();
     row(0, 10, false); text(b"toolbar");
@@ -168,11 +171,11 @@ fn rail() {
     indicator(SHIELD, 0);
     indicator(CPU, 1);
     indicator(GPU, 2);
+    button(TASK_LINK, SHOW_TASKS, 0); text(b"task-link"); text(b"");
+    pair(29, 61); text(b"Strata menu");
+    button(62, SELECT, 0); text(b"menu-library"); text(b"App library");
+    button(63, SHOW_TASKS, 0); text(b"menu-tasks"); text(b"Task Manager");
     end();
-    row(TASK, 12, false); text(b"manager");
-    label(STATUS, true); text(b"state"); text(b"Native task");
-    button(0, RETURN, 0); text(b"action"); text(b"View task");
-    button(STOP_BUTTON, STOP, 0); text(b"stop"); text(b"Stop");
     end();
 }
 
@@ -213,6 +216,8 @@ fn packages(index: u8) {
     end();
     indicator(RIGHTS + 2 * index, 1);
     indicator(RIGHTS + 2 * index + 1, 2);
+    button(FOLDER + index, FILES, index); text(b"action"); text(b"");
+    pair(28, FOLDER + index); byte(3); text(b"Storage and files");
     button(RESTORE_BUTTON + offset, RESTORE, index); text(b"action"); text(b"Restore");
     button(REVIEW_BUTTON + offset, REVIEW, index); text(b"action"); text(b"Install");
     button(OPEN_PACKAGE + offset, PACKAGE, index); text(b"install"); text(b"Open");
@@ -261,6 +266,7 @@ fn package_state(m: &Model, room: bool, index: u8) {
     let installed = state >= 2;
     let busy = crate::package_open(m, index);
     visible(OPEN_PACKAGE + offset, installed);
+    visible(FOLDER + index, installed);
     enabled(OPEN_PACKAGE + offset, room);
     enabled(REVIEW_BUTTON + offset, !busy);
     enabled(RESTORE_BUTTON + offset, !busy);
@@ -298,11 +304,18 @@ pub fn layout() {
     card(KIT);
     end();
     end();
+    pair(30, TASKS); text(b"Task Manager");
+    text(b"Application"); text(b"Mode"); text(b"Status"); text(b"Progress"); text(b"Time"); text(b"Actions");
+    text(b"No native tasks yet"); text(b"CPU and GPU runs appear here. Web Workers stay in their tabs.");
+    pair(RETURN, STOP); text(b"View"); text(b"Stop");
     end();
 }
 
 #[unconfined]
 fn tabs(m: &Model) {
+    visible(HEADER + TASKS, crate::live(m, TASKS));
+    pair(12, HEADER + TASKS);
+    byte(if m.active == TASKS { 1 } else { 0 });
     let mut i = 0u8;
     while i < LIMIT {
         let shown = crate::live(m, i);
@@ -335,6 +348,8 @@ fn toolbar(m: &Model) {
         let end = i + 64;
         while i < end && m.address[i] != 0 { byte(m.address[i]); i += 1; }
         byte(0);
+    } else if page == TASKS {
+        text(b"strata://tasks");
     } else if page == KIT {
         text(b"strata://ui-kit");
     } else {
@@ -349,22 +364,17 @@ fn toolbar(m: &Model) {
 
 #[unconfined]
 fn task(m: &Model) {
-    visible(TASK, m.running != 0 || m.detached != 0);
-    visible(STOP_BUTTON, m.running != 0);
-    enabled(STOP_BUTTON, !m.stopping);
-    pair(13, STATUS);
-    if m.stopping {
-        text(b"Stopping task for tab");
-    } else if m.running != 0 {
-        if m.device == 2 { text(b"Running on GPU for tab"); } else { text(b"Running on CPU for tab"); }
-    } else if m.outcome == STOP {
-        text(b"Task stopped in tab");
-    } else if m.outcome == FAILURE {
-        text(b"Task failed in tab");
-    } else {
-        text(b"Result ready in tab");
-    }
-    byte(if m.detached != 0 { m.detached } else { m.running });
+    visible(TASK_LINK, m.running != 0 || m.detached != 0);
+    pair(31, m.owner);
+    byte(if m.stopping { 2 } else if m.running != 0 { 1 } else { 0 });
+    if m.stopping { text(b"Stopping"); }
+    else if m.running != 0 && m.detached != 0 { text(b"Background"); }
+    else if m.running != 0 { text(b"Running"); }
+    else if m.outcome == STOP { text(b"Stopped"); }
+    else if m.outcome == FAILURE { text(b"Failed"); }
+    else { text(b"Finished"); }
+    if m.running != 0 { text(b"Running"); } else { text(b"View result"); }
+    byte(if m.outcome == STOP || m.outcome == FAILURE { 1 } else { 0 });
 }
 
 #[unconfined]
@@ -408,7 +418,22 @@ pub fn create(slot: u8, page: u8) { pair(16, slot); byte(page); }
 pub fn destroy(slot: u8) { pair(17, slot); }
 
 #[unconfined]
-pub fn run(slot: u8, device: u8) { pair(18, slot); byte(device); }
+pub fn run(m: &Model, slot: u8, device: u8) {
+    pair(18, slot); byte(device);
+    let page = m.page[slot as usize];
+    if page == APP { text(b"Pore Volume"); } else { title(m, page - PACKAGE); }
+    if device == 2 { text(b"GPU"); } else { text(b"CPU"); }
+}
+
+#[unconfined]
+pub fn files(index: u8, busy: bool) {
+    pair(32, index); byte(if busy { 1 } else { 0 });
+    text(b"Storage and files");
+    text(b"Package"); text(b"Saved data"); text(b"Cache"); text(b"Total");
+    text(b"Open folder"); text(b"Change location..."); text(b"Use default");
+    text(b"Export save..."); text(b"Import save..."); text(b"Clear cache");
+    text(b"Close all copies of this app before moving, importing or clearing data.");
+}
 
 #[unconfined]
 pub fn stop(slot: u8) { pair(19, slot); }

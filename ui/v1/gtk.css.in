@@ -89,3 +89,39 @@
 }
 #details { padding: 14px; color: var(--ink); font-family: var(--font); font-size: 14px; }
 #details button { color: var(--danger); background: var(--danger-tint); border: none; box-shadow: none; }
+
+/* Native task history */
+#toolbar #menu { min-width: 28px; }
+#toolbar #task-link { background: var(--tint); color: var(--hover); }
+#tasks { background: var(--canvas); padding: 28px 34px; font-family: var(--font); color: var(--ink); }
+#tasks #headline { font-size: var(--display); font-weight: 900; }
+#tasks #column, #tasks #task-cell { background: var(--surface); padding: 0 12px; border-bottom: 1px solid var(--line); min-height: 40px; }
+#tasks #column { background: var(--subtle); min-height: 36px; }
+#tasks #column-title, #tasks #slot, #tasks #metric, #tasks #hint { font-size: var(--small); color: var(--muted); }
+#tasks #column-title { font-weight: 900; }
+#tasks #task-name, #tasks #name { font-size: var(--body); font-weight: 900; }
+#tasks #state { color: var(--muted); }
+#tasks #task-cell.current { background: var(--tint); }
+#tasks #task-cell.current #state { color: var(--hover); font-weight: 900; }
+#tasks #mode { color: var(--ink); }
+#tasks #interrupted { color: var(--danger); }
+#tasks #empty { padding: 26px 14px; background: var(--surface); }
+#tasks progressbar trough, #tasks progressbar progress { min-height: 7px; border: none; border-radius: var(--radius); background: var(--subtle); }
+#tasks progressbar progress { background: var(--line); }
+#tasks #task-cell.current progressbar progress { background: var(--action); }
+#tasks #task-cell.current progressbar trough { background: var(--surface); }
+#tasks button { border-radius: var(--radius); box-shadow: none; background: var(--tint); color: var(--hover); padding: 3px 10px; font-weight: bold; border: none; }
+#tasks button:hover { background: var(--action); color: var(--surface); }
+#tasks #stop { background: var(--danger-tint); color: var(--danger); }
+#tasks #stop:hover { background: var(--danger); color: var(--surface); }
+#tasks button:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
+#storage { background: var(--surface); font-family: var(--font); color: var(--ink); padding: 16px; }
+#storage #heading { font-weight: 900; font-size: var(--title); }
+#storage #capacity { background: var(--canvas); padding: 14px; border-radius: var(--radius); }
+#storage #metric, #storage #total { font-size: 14px; font-weight: 900; }
+#storage #total { color: var(--action); }
+#storage #hint, #storage #path { color: var(--muted); font-size: var(--small); }
+#storage button { background: var(--subtle); border: none; box-shadow: none; color: var(--ink); border-radius: var(--radius); padding: 7px 13px; font-weight: bold; }
+#storage button:hover { background: var(--tint); color: var(--hover); }
+#storage button:disabled { color: var(--muted); opacity: 0.62; }
+#storage button:focus { outline: 2px solid var(--focus); outline-offset: -2px; }

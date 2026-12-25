@@ -16,10 +16,10 @@ enum Operation : Byte {
     Stack = 11, Active = 12, Caption = 13, ShowPage = 14, Prompt = 15,
     CreatePage = 16, DestroyPage = 17, Launch = 18, CancelJob = 19,
     Deliver = 20, ShowError = 21, Reject = 22, Issue = 23, Manage = 24, Permissions = 25,
-    Indicator = 26, Persist = 27, IconAction = 28
+    Indicator = 26, Persist = 27, IconAction = 28, Menu = 29, Table = 30, TaskState = 31, FilesPanel = 32
 };
 static GSubprocess *controller;
-static GtkWidget *window, *stack, *prompt, *pages[6], *widgets[61];
+static GtkWidget *window, *stack, *prompt, *pages[7], *widgets[67];
 static std::vector<GtkWidget *> parents;
 static bool dispatch(Byte event, Byte slot);
 
@@ -75,6 +75,8 @@ static void describe(GtkWidget *item, const string &tip) {
 static void click(GtkButton *button, gpointer data) {
     auto binding = GPOINTER_TO_UINT(data);
     if (binding) {
+        if (auto *popup = gtk_widget_get_ancestor(GTK_WIDGET(button), GTK_TYPE_POPOVER))
+            gtk_popover_popdown(GTK_POPOVER(popup));
         dispatch(binding >> 8, binding & 255);
         return;
     }
@@ -128,7 +130,7 @@ static void status_icon(GtkWidget *w, Byte op, Frame &frame) {
     if (op == IconAction) {
         gtk_widget_set_name(w, "icon-action");
         gtk_button_set_label(GTK_BUTTON(w), nullptr);
-        image = gtk_image_new_from_icon_name(state == 1 ? "view-refresh-symbolic" : "edit-undo-symbolic",
+        image = gtk_image_new_from_icon_name(state == 1 ? "view-refresh-symbolic" : state == 2 ? "edit-undo-symbolic" : "folder-symbolic",
                                              GTK_ICON_SIZE_MENU);
     } else if (state == 1) {
         gtk_widget_set_name(w, "shield");
@@ -147,6 +149,8 @@ static void status_icon(GtkWidget *w, Byte op, Frame &frame) {
     gtk_widget_show(image);
     describe(w, tip);
 }
+
+#include "tasks.hpp"
 
 static void widget(Byte op, Frame &frame) {
     if (op == EndBox) {
@@ -172,7 +176,24 @@ static void widget(Byte op, Frame &frame) {
         return;
     }
     Byte id = frame.next();
-    if (op == Row || op == Column) {
+    if (op == Table) {
+        tasks.layout(frame);
+    } else if (op == TaskState) {
+        tasks.patch(id, frame);
+    } else if (op == Menu) {
+        auto *menu = identify(gtk_menu_button_new(), id, "menu");
+        gtk_button_set_image(GTK_BUTTON(menu), gtk_image_new_from_icon_name("open-menu-symbolic", GTK_ICON_SIZE_BUTTON));
+        describe(menu, frame.text());
+        auto *popup = gtk_popover_new(menu);
+        gtk_widget_set_name(popup, "strata-popover");
+        auto *items = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+        gtk_widget_set_name(items, "app-menu");
+        gtk_container_add(GTK_CONTAINER(popup), items);
+        gtk_menu_button_set_popover(GTK_MENU_BUTTON(menu), popup);
+        gtk_widget_show(items);
+        append(menu);
+        parents.push_back(items);
+    } else if (op == Row || op == Column) {
         int gap = frame.next();
         bool grow = frame.next();
         auto *box = gtk_box_new(op == Row ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL, gap);
@@ -193,11 +214,17 @@ static void widget(Byte op, Frame &frame) {
         if (style == "close" || style == "plus") {
             item = gtk_button_new_from_icon_name(style == "close" ? "window-close-symbolic" : "list-add-symbolic",
                                                 GTK_ICON_SIZE_MENU);
-            if (slot) title += " " + std::to_string(slot);
+            if (slot && slot < 6) title += " " + std::to_string(slot);
             atk_object_set_name(gtk_widget_get_accessible(item), title.c_str());
             gtk_widget_set_tooltip_text(item, title.c_str());
         } else {
             item = gtk_button_new_with_label(title.c_str());
+            if (style == "menu-library" || style == "menu-tasks" || style == "task-link") {
+                const char *icon = style == "menu-library" ? "view-grid-symbolic" : "view-list-symbolic";
+                gtk_button_set_image(GTK_BUTTON(item), gtk_image_new_from_icon_name(icon, GTK_ICON_SIZE_MENU));
+                gtk_button_set_always_show_image(GTK_BUTTON(item), TRUE);
+                gtk_widget_set_halign(item, GTK_ALIGN_FILL);
+            }
             if (style == "select") {
                 auto *label = GTK_LABEL(gtk_bin_get_child(GTK_BIN(item)));
                 gtk_label_set_ellipsize(label, PANGO_ELLIPSIZE_MIDDLE);

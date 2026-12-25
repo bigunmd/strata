@@ -21,11 +21,12 @@ struct Package {
 };
 string read_file(const string &path, size_t limit = 32 << 20);
 Package verify(const string &raw, const string &key);
+void validate_save(const Package &app, const string &data);
 void newer(const Package &before, const Package &after);
 
 class Library {
     sqlite3 *db = nullptr;
-    string key;
+    string key, profile;
     void exec(const char *sql);
 public:
     Library(const string &root, string public_key);
@@ -35,6 +36,13 @@ public:
     std::optional<Package> load(int slot = 1);
     Package inspect(const string &path);
     void replace(const Package &candidate, bool restore = false);
+    string folder(const Package &app);
+    bool custom();
+    string destination(const Package &app, const string &parent);
+    bool relocate(const Package &app, const string &target);
+    void clear_cache(const Package &app);
+    void export_save(const Package &app, const string &path);
+    void import_save(const Package &app, const string &value);
     unsigned char access(const Package &app);
     void remember(const Package &app, unsigned char mask);
     std::optional<string> record(const Package &app, int slot, const string *value = nullptr);

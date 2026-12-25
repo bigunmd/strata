@@ -67,8 +67,18 @@ static void revoke(int id) {
 static gboolean exercise(gpointer) {
     static int step;
     switch (step) {
-    case 0:
+    case 0: {
         snapshot(window, "native");
+        g_assert(!dispatch(Files, 0));
+        gtk_button_clicked(GTK_BUTTON(widgets[61]));
+        g_assert(gtk_widget_get_visible(GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(widgets[61])))));
+        gtk_button_clicked(GTK_BUTTON(widgets[63]));
+        g_assert(gtk_stack_get_visible_child(GTK_STACK(stack)) == pages[6] && !tasks.count);
+        auto *original = pages[6];
+        key(GDK_KEY_Escape, true);
+        g_assert(original == pages[6]);
+        key(GDK_KEY_w);
+        g_assert(!gtk_widget_get_visible(widgets[16]));
         g_assert(!dispatch(Once, 0));
         g_assert(!dispatch(Submit, 0));
         g_assert(!dispatch(Select, 250));
@@ -77,6 +87,7 @@ static gboolean exercise(gpointer) {
         gtk_button_clicked(GTK_BUTTON(widgets[20]));
         gtk_button_clicked(GTK_BUTTON(widgets[8]));
         break;
+    }
     case 1:
         if (webkit_web_view_is_loading(WEBKIT_WEB_VIEW(pages[Kit])) ||
             webkit_web_view_is_loading(WEBKIT_WEB_VIEW(pages[App]))) return G_SOURCE_CONTINUE;
@@ -217,6 +228,9 @@ static gboolean exercise(gpointer) {
             g_assert(dispatch(Select, 0));
         }
         g_assert(!dispatch(App, 0));
+        g_assert(dispatch(ShowTasks, 0));
+        g_assert(dispatch(Close, 6));
+        g_assert(dispatch(Select, 0));
         g_assert(!gtk_widget_get_sensitive(widgets[7]));
         g_assert(!gtk_widget_get_sensitive(widgets[8]));
         break;
@@ -274,6 +288,7 @@ static void check_stop() {
 }
 
 #include "native_library.hpp"
+#include "native_files.hpp"
 #include "native_lab.hpp"
 
 int main(int argc, char **argv) {
@@ -338,7 +353,10 @@ int main(int argc, char **argv) {
     gtk_main();
     g_assert(!worker && (lab || sdk || closing));
     int status = shutdown_controller();
-    library.reset();
+    std::vector<string> test_stores;
+    for (auto &entry : entries) if (entry.library && entry.installed)
+        test_stores.push_back(entry.library->folder(*entry.installed));
+    if (sdk) library.reset();
     if (sdk && !status) {
         char option[] = "--reopen";
         char *child[] = {argv[0], option, nullptr};
@@ -347,6 +365,11 @@ int main(int argc, char **argv) {
                               nullptr, nullptr, &rc, nullptr) && rc == 0);
         g_print("OK: restored 42 and CPU access in a fresh GTK process, revoked in both tabs\n");
     }
+    for (const string &folder : test_stores) {
+        g_assert(folder.starts_with(string(root) + "/"));
+        g_assert(!unlink((folder + "/records.sqlite").c_str()) && !rmdir(folder.c_str()));
+    }
+    library.reset();
     entries[1].library.reset();
     unlink((string(root) + "/entry-2/native.sqlite").c_str());
     rmdir((string(root) + "/entry-2").c_str());

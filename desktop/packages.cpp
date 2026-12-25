@@ -4,6 +4,8 @@
 #include <openssl/evp.h>
 #include <toml++/toml.hpp>
 #include <zip.h>
+#include <filesystem>
+#include <json/json.h>
 #include <sys/stat.h>
 #include <memory>
 #include <regex>
@@ -237,19 +239,20 @@ void Library::exec(const char *sql) {
             "Cannot write this profile. Check free space and close other copies.");
 }
 
-Library::Library(const string &root, string public_key) : key(std::move(public_key)) {
+Library::Library(const string &root, string public_key) : key(std::move(public_key)), profile(std::filesystem::absolute(root)) {
     struct stat st{};
     require(!key.empty() && !g_mkdir_with_parents(root.c_str(), 0700) &&
             !lstat(root.c_str(), &st) && S_ISDIR(st.st_mode) && st.st_uid == getuid() && !(st.st_mode & 077),
             "Choose a private profile and a pinned publisher key.");
     try {
-        int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOFOLLOW;
+        int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOFOLLOW | SQLITE_OPEN_URI;
         require(sqlite3_open_v2((root + "/native.sqlite").c_str(), &db, flags, nullptr) == SQLITE_OK,
                 "Cannot open the private library.");
         sqlite3_limit(db, SQLITE_LIMIT_LENGTH, 34 << 20);
         exec("PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA locking_mode=EXCLUSIVE;"
              "BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS app(slot INTEGER PRIMARY KEY, archive BLOB NOT NULL,"
              "save BLOB, cache BLOB);"
+             "CREATE TABLE IF NOT EXISTS location(slot INTEGER PRIMARY KEY, folder BLOB, token BLOB);"
              "CREATE TABLE IF NOT EXISTS consent(singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
              "publisher BLOB, app_id BLOB, digest BLOB, mask INTEGER); COMMIT;");
     } catch (...) { sqlite3_close(db); throw; }
@@ -270,11 +273,16 @@ Package Library::inspect(const string &path) {
     return candidate;
 }
 
+#include "records.hpp"
+
 void Library::replace(const Package &candidate, bool restore) {
     auto checked = verify(candidate.raw, key);
     auto active = load();
+    Attachment store(db);
+    if (active) store.connect(*active, folder(*active));
     exec("BEGIN IMMEDIATE");
     try {
+        if (active) exec("UPDATE app SET (save,cache)=(SELECT save,cache FROM vault.records) WHERE slot=1");
         if (restore) {
             auto previous = load(2);
             require(active && previous && previous->raw == checked.raw && previous->id == active->id &&
@@ -289,6 +297,8 @@ void Library::replace(const Package &candidate, bool restore) {
             write.bind(1, checked.raw);
             write.row();
         }
+        if (active) exec("UPDATE vault.records SET (save,cache)=(SELECT save,cache FROM app WHERE slot=1);"
+                         "UPDATE app SET save=NULL,cache=NULL WHERE slot=1;");
         // Neither the new slot nor a restored snapshot inherits native authority.
         exec("DELETE FROM consent; COMMIT;");
     } catch (...) {
@@ -333,18 +343,20 @@ std::optional<string> Library::record(const Package &app, int slot, const string
     require(slot == 1 || slot == 2, "Unknown record.");
     auto installed = load();
     require(installed && installed->raw == app.raw, "This tab no longer matches the installed app.");
+    Attachment store(db);
+    store.connect(app, folder(app));
     if (value) {
         size_t n = value->size();
         require(n < (1 << 24) && utf8(*value), "Invalid record.");
         char *args[] = {const_cast<char *>(runtime), nullptr};
         auto limit = invoke(args, {4, char(slot), char(n), char(n >> 8), char(n >> 16)}, false);
         require(!limit.code && limit.data.size() == 3, "Storage quota exceeded or runtime unavailable.");
-        Query write(db, slot == 1 ? "UPDATE app SET save=? WHERE slot=1" : "UPDATE app SET cache=? WHERE slot=1");
+        Query write(db, slot == 1 ? "UPDATE vault.records SET save=?" : "UPDATE vault.records SET cache=?");
         write.bind(1, *value);
         write.row();
         return {};
     }
-    Query read(db, "SELECT save,cache FROM app WHERE slot=1");
+    Query read(db, "SELECT save,cache FROM vault.records");
     if (!read.row() || sqlite3_column_type(read.q, slot - 1) == SQLITE_NULL) return {};
     return read.blob(slot - 1);
 }

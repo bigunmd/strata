@@ -106,25 +106,39 @@ static gboolean lab_exercise(gpointer) {
     case 14:
         if (!worker) return G_SOURCE_CONTINUE;
         g_assert(worker == 2);
+        g_assert(dispatch(ShowTasks, 0) && tasks.count == 6);
+        g_assert(dispatch(Close, 6) && worker == 2);
         g_assert(dispatch(Close, 2));
-        g_assert(dispatch(Return, 0));
+        gtk_button_clicked(GTK_BUTTON(widgets[5]));
+        g_assert(gtk_stack_get_visible_child(GTK_STACK(stack)) == pages[6]);
+        break;
+    case 15:
+        if (tasks.fraction <= 0) return G_SOURCE_CONTINUE;
+        g_assert(worker == 2 && tasks.fraction < 1);
+        snapshot(window, "task-table");
+        gtk_button_clicked(GTK_BUTTON(tasks.view));
+        g_assert(gtk_stack_get_visible_child(GTK_STACK(stack)) == pages[2]);
         // The in-flight process can complete, but no future launch is allowed.
         g_assert(style(3, "once") && !displayed_grants[2]);
         check_tip(3, "this action only");
-        gtk_button_clicked(GTK_BUTTON(widgets[6]));
+        g_assert(dispatch(ShowTasks, 0));
+        gtk_button_clicked(GTK_BUTTON(tasks.stop));
         break;
-    case 15:
+    case 16:
         if (worker || js(2,"busy") == "true") return G_SOURCE_CONTINUE;
         g_assert(js(2,"results.single.cancelled && !results.multi") == "true");
+        g_assert(!tasks.timer && !strcmp(gtk_label_get_text(GTK_LABEL(tasks.status)), "Stopped"));
+        snapshot(window, "task-stopped");
+        gtk_button_clicked(GTK_BUTTON(tasks.view));
         g_assert(style(3, "locked"));
         js(2, "$('width').value='256';$('steps').value='1024';runModes(['cuda']); true");
         break;
-    case 16:
+    case 17:
         if (!prompt) return G_SOURCE_CONTINUE;
         g_assert(!cpu_check && gpu_check);
         gtk_dialog_response(GTK_DIALOG(prompt), Remember);
         break;
-    case 17:
+    case 18:
         if (worker || js(2, "busy") == "true") return G_SOURCE_CONTINUE;
         g_assert(js(2, "results.cuda.ms>0 && frames.length===17") == "true");
         g_assert(style(3, "locked") && style(4, "saved") && lab.library->access(*lab.installed) == 2);
@@ -132,9 +146,16 @@ static gboolean lab_exercise(gpointer) {
         g_assert(dispatch(Select, 0));
         gtk_button_clicked(GTK_BUTTON(widgets[41]));
         break;
-    case 18:
+    case 19:
         g_assert(g_object_get_data(G_OBJECT(widgets[41]), "details"));
         snapshot(window, "multi-shield");
+        gtk_button_clicked(GTK_BUTTON(widgets[41]));
+        g_assert(dispatch(Close, 2));
+        test_files(lab);
+        gtk_button_clicked(GTK_BUTTON(widgets[61]));
+        break;
+    case 20:
+        snapshot(window, "task-menu");
         g_print("OK: two signed apps, signature checks, separate storage, Web, CPU, CUDA, detach, stop, retry\n");
         gtk_window_close(GTK_WINDOW(window));
         return G_SOURCE_REMOVE;

@@ -12,7 +12,7 @@ enum Event : Byte {
     Start = 0, App = 1, Kit = 2, Select = 3, Close = 4, Next = 5, Back = 6, Submit = 7,
     Once = 8, Session = 9, Deny = 10, Finish = 12, Return = 13, Stop = 14, Quit = 15,
     CloseActive = 16, Failure = 17, Installed = 18, Review = 19, Restore = 20, Sync = 21,
-    Redeem = 22, Release = 23, Remember = 24
+    Redeem = 22, Release = 23, Remember = 24, ShowTasks = 25, Files = 26
 };
 static Byte worker, pending;
 static GtkWidget *cpu_check, *gpu_check;
@@ -30,6 +30,7 @@ static void send(Byte id, const string &object) {
 }
 
 #include "bridge.hpp"
+#include "files.hpp"
 
 static void error(Byte id, const string &message) {
     if (signed_tab[id]) {
@@ -67,6 +68,7 @@ static gboolean report(gpointer data) {
     string error;
     const auto &line = event->line;
     if (reader->parse(line.data(), line.data() + line.size(), &value, &error) && value.isObject()) {
+        if (value["fraction"].isNumeric()) tasks.progress(value["fraction"].asDouble());
         response["event"] = value;
         reply(worker, response);
     }
@@ -219,12 +221,18 @@ static bool dispatch(Byte event, Byte slot) {
         g_error("The desktop controller stopped responding");
     Frame frame;
     std::optional<ReviewText> review_request;
+    std::optional<FilePanel> files;
     bool accepted = true;
     string storage_error;
     for (Byte op = frame.next(); op != EndFrame; op = frame.next()) {
-        if (op <= Caption || op == Indicator || op == IconAction) { widget(op, frame); continue; }
+        if (op <= Caption || op == Indicator || (op >= IconAction && op <= TaskState)) { widget(op, frame); continue; }
         if (op == Reject) { accepted = false; continue; }
         Byte id = frame.next();
+        if (op == FilesPanel) {
+            if (id >= G_N_ELEMENTS(entries) || !entries[id].installed) g_error("Unknown app");
+            files.emplace(id, frame);
+            continue;
+        }
         if (op == Persist) {
             Byte mask = frame.next(), success = 0;
             if (id >= G_N_ELEMENTS(entries) || !entries[id].installed) g_error("Unknown installation");
@@ -263,7 +271,14 @@ static bool dispatch(Byte event, Byte slot) {
             break;
         }
         case Issue: issue(id, frame.next()); break;
-        case Launch: run(id, frame.next()); break;
+        case Launch: {
+            Byte device = frame.next();
+            string name = frame.text(), mode = frame.text();
+            if (signed_tab[id]) mode += " · " + selected;
+            tasks.add(id, name, mode);
+            run(id, device);
+            break;
+        }
         case CancelJob:
             if (id != worker) g_error("Unexpected stop request");
             cancelled = true;
@@ -280,12 +295,14 @@ static bool dispatch(Byte event, Byte slot) {
     if (parents.size() != 1 || frame.pos != frame.used) g_error("Invalid display frame");
     if (!storage_error.empty()) message(storage_error);
     if (review_request) manage(*review_request);
+    if (files) files->open();
     return accepted;
 }
 
 static gboolean shortcut(GtkWidget *, GdkEventKey *key, gpointer) {
     if (pending || !(key->state & GDK_CONTROL_MASK)) return FALSE;
     switch (gdk_keyval_to_lower(key->keyval)) {
+    case GDK_KEY_Escape: return (key->state & GDK_SHIFT_MASK) && dispatch(ShowTasks, 0);
     case GDK_KEY_t: return dispatch(Select, 0);
     case GDK_KEY_w: return dispatch(CloseActive, 0);
     case GDK_KEY_ISO_Left_Tab:

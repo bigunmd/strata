@@ -146,10 +146,10 @@ $(CRYPTO)/libcrypto.a: scripts/native-crypto.sh
 	bash $< > .toolchain/crypto.log 2>&1 || { tail -10 .toolchain/crypto.log; exit 1; }
 
 NATIVE_LIB = .toolchain/native/usr/lib/x86_64-linux-gnu
-NATIVE_DEPS = desktop/gtk.cpp desktop/display.hpp desktop/runner.hpp desktop/packages.hpp desktop/bridge.hpp $(BIN)/packages.o
-$(BIN)/packages.o: desktop/packages.cpp desktop/packages.hpp desktop/runner.hpp .toolchain/native/ready $(CRYPTO)/libcrypto.a
+NATIVE_DEPS = desktop/gtk.cpp desktop/tasks.hpp desktop/files.hpp desktop/display.hpp desktop/runner.hpp desktop/packages.hpp desktop/bridge.hpp $(BIN)/packages.o
+$(BIN)/packages.o: desktop/packages.cpp desktop/packages.hpp desktop/records.hpp desktop/runner.hpp .toolchain/native/ready $(CRYPTO)/libcrypto.a
 	@mkdir -p $(@D)
-	$(CXX) -std=c++20 -Wall -Wextra -Werror -O1 -isystem $(CRYPTO)/include -isystem .toolchain/native/usr/include $$(pkg-config --cflags gio-2.0) -c $< -o $@.tmp
+	$(CXX) -std=c++20 -Wall -Wextra -Werror -O1 -isystem $(CRYPTO)/include -isystem .toolchain/native/usr/include $$(pkg-config --cflags gio-2.0 jsoncpp) -c $< -o $@.tmp
 	mv $@.tmp $@
 
 GTK_FLAGS = $(BIN)/packages.o -L$(NATIVE_LIB) -lzip $(CRYPTO)/libcrypto.a -Wl,--exclude-libs,libcrypto.a -lsqlite3 -Wl,-rpath,'$$ORIGIN/../../$(NATIVE_LIB)' -std=c++20 -Wall -Wextra -Werror -O2 $$(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 gio-unix-2.0 jsoncpp)
@@ -166,7 +166,7 @@ test-native: native build/ui/demo.pub $(BIN)/desktop-test
 	G_DEBUG=fatal-warnings GSETTINGS_BACKEND=memory GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
 	    WEBKIT_DISABLE_COMPOSITING_MODE=1 xvfb-run -a timeout 25 $(BIN)/desktop-test --package
 
-$(BIN)/desktop-test: tests/desktop.cpp tests/native_library.hpp tests/native_lab.hpp $(NATIVE_DEPS)
+$(BIN)/desktop-test: tests/desktop.cpp tests/native_library.hpp tests/native_lab.hpp tests/native_files.hpp $(NATIVE_DEPS)
 	$(CXX) $< $(GTK_FLAGS) -o $@
 
 
