@@ -9,9 +9,9 @@ BRAND = Path(__file__).resolve().parents[1] / "assets"
 
 
 class Site(ThreadingHTTPServer):
-    def __init__(self, port, folder, release, link, label):
+    def __init__(self, port, folder, version, link, label):
         self.link = link
-        self.info = dict(library=label, version=release.manifest["version"])
+        self.info = dict(library=label, version=version)
         self.token = secrets.token_urlsafe(32)
         self.assets = {
             "/" + link.key: ("text/html; charset=utf-8", (folder / "index.html").read_bytes()),
@@ -19,7 +19,7 @@ class Site(ThreadingHTTPServer):
             "/favicon.ico": ("image/x-icon", (BRAND / "favicon.ico").read_bytes()),
             "/site.css": ("text/css", (folder / "site.css").read_bytes()),
             "/site.js": ("text/javascript", (folder / "site.js").read_bytes()),
-            "/package.strata": ("application/octet-stream", release.raw),
+            "/package.strata": ("application/octet-stream", link.raw),
         }
         super().__init__(("127.0.0.1", port), Handler)
         self.host = f"localhost:{self.server_port}"

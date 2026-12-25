@@ -1,26 +1,19 @@
-PY := .toolchain/uv-dist/bin/uv run --locked --offline python
 BIN := build/linux-x86_64
 COMMON := $(wildcard platform/linux-x86_64/src/*.rt) scripts/build.sh scripts/setup.sh
 RUNTIME := $(BIN)/strata-runtime
 EXAMPLE := $(BIN)/pore-volume
-SDK_SAMPLE := build/sdk-sample/linux-x86_64/square
 ECHO := $(BIN)/echo
 
 # Upstream stage 0 shares generated mounts and the AnTT cache.
 .NOTPARALLEL:
-.PHONY: all python-env setup runtime pore-volume echo demo test
+.PHONY: all setup runtime pore-volume echo demo test
 all: runtime pore-volume ui
-setup: python-env setup-native
+setup: setup-native native sdk
 
 .PHONY: setup-native
 setup-native: .toolchain/native/ready .toolchain/openssl-3.5.10/libcrypto.a
 	bash scripts/seccomp-headers.sh
 	bash scripts/setup.sh
-
-python-env: .venv/.strata-ready
-.venv/.strata-ready: pyproject.toml uv.lock .python-version scripts/python.sh
-	bash scripts/python.sh
-	touch $@
 
 $(BIN)/strata-isolate: platform/linux-x86_64/isolate.cpp scripts/seccomp-headers.sh
 	bash scripts/seccomp-headers.sh
@@ -38,69 +31,53 @@ $(EXAMPLE): $(wildcard examples/pore-volume/src/*.rt) $(COMMON)
 $(ECHO): $(wildcard tests/echo/src/*.rt) $(COMMON)
 	bash scripts/build.sh tests/echo echo
 
-$(SDK_SAMPLE): $(wildcard sdk/starter/src/*.rt) $(COMMON)
-	bash scripts/build.sh sdk/starter square build/sdk-sample
+demo: all sdk
+	sdk/strata demo
 
-demo: all python-env
-	@printf '4 3\n' | $(PY) -m host pore-volume --allow-cpu
-
-test: all echo pressure python-env $(SDK_SAMPLE)
+test: all echo test-core
 	bash examples/pore-volume/tests/run.sh $(EXAMPLE)
-	$(PY) -m unittest discover -s tests -v
-	$(PY) -m unittest discover -s examples/pressure-lab/tests -v
+	@printf 'echo\n' | $(ECHO) | grep -qx echo
 
 .PHONY: icons
-icons: python-env
-	$(PY) -m scripts.icons
+icons:
+	bash scripts/icons.sh
 
 .PHONY: browser test-browser
-browser: all python-env
-	$(PY) -m browser
+browser: browser-native
+test-browser: test-native pressure sdk
+	bash tests/browser.sh
 
-# Force Xvfb even if a desktop Wayland display is available.
-# Mesa workers may otherwise write to a disposable profile during teardown.
-test-browser: export GSETTINGS_BACKEND := memory
-test-browser: export GDK_BACKEND := x11
-test-browser: export MESA_SHADER_CACHE_DISABLE := true
-test-browser: all pressure python-env $(SDK_SAMPLE)
-	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest tests.browser_smoke tests.browser_sdk tests.browser_releases tests.browser_signing -v
-	LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a $(PY) -W ignore::DeprecationWarning:gi.events -m unittest discover -s examples/pressure-lab/tests -p 'browser_*.py' -v
-
-# App builds stay optional. The browser does not load app makefiles.
 .PHONY: publisher pressure package package-dual
-publisher: python-env
-	$(PY) -m scripts.package --publisher
+publisher: sdk
+	sdk/strata local-publisher
 
 pressure:
 	$(MAKE) -f examples/pressure-lab/native.mk BIN=build/linux-x86_64 pressure
 
-package: pressure python-env
-	$(PY) -m scripts.package examples/pressure-lab
+package: pressure sdk
+	sdk/strata package examples/pressure-lab
 
-package-dual: pressure python-env
-	$(PY) -m scripts.package examples/pressure-lab --dual
+package-dual: pressure sdk
+	sdk/strata package-dual examples/pressure-lab
 
-.PHONY: serve stop-server
-serve: all python-env
-	GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe $(PY) -W ignore::DeprecationWarning:gi.events -m scripts.links dist/pressure-lab-1.3.0.strata examples/pressure-lab/site
+# Only the optional demo server needs CPython. It uses the standard library.
+UV := $(if $(wildcard $(HOME)/.local/bin/uv),$(HOME)/.local/bin/uv,uv)
+SERVER = $(UV) run --no-project --python 3.15.3 -m demo.server
+.PHONY: serve stop-server release-demo
+serve: native
+	$(SERVER)
 
 stop-server:
-	$(PY) -m scripts.links stop
+	$(SERVER) stop
 
-# The documentation build has its own lockfile and needs no GUI or Rattle toolchain.
-DOCS_UV := $(if $(wildcard .toolchain/uv-dist/bin/uv),.toolchain/uv-dist/bin/uv,uv)
-MKDOCS = $(DOCS_UV) run --project tools/docs --python $(shell cat .python-version) --locked mkdocs
+release-demo: native build/ui/demo.pub
+	$(SERVER) release
 
 .PHONY: docs docs-serve
 docs:
-	$(MKDOCS) build --strict
-
+	bash tools/docs/build.sh
 docs-serve:
-	$(MKDOCS) serve --dev-addr 127.0.0.1:8000
-
-.PHONY: release-demo
-release-demo: all python-env
-	$(PY) -m scripts.release_demo
+	bash tools/docs/build.sh serve
 
 .PHONY: ui
 ui: build/ui/gtk.css build/ui/index.html build/ui/verified.svg
@@ -122,17 +99,20 @@ build/ui/index.html: ui/v1/gallery.html ui/v1/tokens.css ui/v1/web.css assets/st
 	mv $@.tmp $@
 
 .PHONY: native browser-native
-native: all $(BIN)/strata-desktop $(BIN)/strata-gtk
+native: all $(BIN)/strata-migrate $(BIN)/strata-desktop $(BIN)/strata-gtk
 build/ui/demo.pub: examples/square-lab/publisher.b64
 	@mkdir -p $(@D)
 	base64 -d $< > $@.tmp
 	mv $@.tmp $@
 
 browser-native: native build/ui/demo.pub
-	@if [ -z "$$STRATA_NATIVE_KEY" ]; then \
+	@if [ -z "$$STRATA_NATIVE_KEY" ] && [ ! -e "$${STRATA_NATIVE_PROFILE:-$$HOME/.local/share/strata-native-v1}/trust/local.pub" ]; then \
 	    export STRATA_NATIVE_KEY=build/ui/demo.pub \
 	        STRATA_NATIVE_FIRST=docs/apps/square-lab/square-lab-0.1.0.strata \
 	        STRATA_NATIVE_UPDATE=docs/apps/square-lab/latest.strata; \
+	fi; \
+	if [ -z "$$STRATA_NATIVE_KEY_2" ] && [ -f "$${STRATA_PROFILE:-$$HOME/.local/share/strata}/trust/local.pub" ] && [ "$$STRATA_NATIVE_KEY" = build/ui/demo.pub ]; then \
+	    export STRATA_NATIVE_KEY_2="$${STRATA_PROFILE:-$$HOME/.local/share/strata}/trust/local.pub"; \
 	fi; exec $(BIN)/strata-gtk
 
 $(BIN)/strata-desktop: $(wildcard desktop/src/*.rt) $(COMMON)
@@ -146,13 +126,14 @@ $(CRYPTO)/libcrypto.a: scripts/native-crypto.sh
 	bash $< > .toolchain/crypto.log 2>&1 || { tail -10 .toolchain/crypto.log; exit 1; }
 
 NATIVE_LIB = .toolchain/native/usr/lib/x86_64-linux-gnu
-NATIVE_DEPS = desktop/gtk.cpp desktop/tasks.hpp desktop/files.hpp desktop/display.hpp desktop/runner.hpp desktop/packages.hpp desktop/bridge.hpp desktop/catalog.hpp $(BIN)/packages.o
-$(BIN)/packages.o: desktop/packages.cpp desktop/packages.hpp desktop/records.hpp desktop/runner.hpp .toolchain/native/ready $(CRYPTO)/libcrypto.a
+NATIVE_DEPS = desktop/gtk.cpp desktop/tasks.hpp desktop/files.hpp desktop/display.hpp desktop/runner.hpp desktop/packages.hpp desktop/bridge.hpp desktop/handoff.hpp desktop/release.hpp desktop/catalog.hpp $(BIN)/packages.o
+$(BIN)/packages.o: desktop/packages.cpp desktop/https.hpp desktop/packages.hpp desktop/records.hpp desktop/runner.hpp .toolchain/native/ready $(CRYPTO)/libcrypto.a
 	@mkdir -p $(@D)
 	$(CXX) -std=c++20 -Wall -Wextra -Werror -O1 -isystem $(CRYPTO)/include -isystem .toolchain/native/usr/include $$(pkg-config --cflags gio-2.0 jsoncpp) -c $< -o $@.tmp
 	mv $@.tmp $@
 
-GTK_FLAGS = $(BIN)/packages.o -L$(NATIVE_LIB) -lzip $(CRYPTO)/libcrypto.a -Wl,--exclude-libs,libcrypto.a -lsqlite3 -Wl,-rpath,'$$ORIGIN/../../$(NATIVE_LIB)' -std=c++20 -Wall -Wextra -Werror -O2 $$(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 gio-unix-2.0 jsoncpp)
+PACKAGE_FLAGS = $(BIN)/packages.o -L$(NATIVE_LIB) -lzip $(CRYPTO)/libssl.a $(CRYPTO)/libcrypto.a -Wl,--exclude-libs,libcrypto.a:libssl.a -lsqlite3 -Wl,-rpath,'$$ORIGIN/../../$(NATIVE_LIB)' -std=c++20 -Wall -Wextra -Werror -O2 $$(pkg-config --cflags --libs gio-2.0 jsoncpp)
+GTK_FLAGS = $(PACKAGE_FLAGS) $$(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 gio-unix-2.0)
 $(BIN)/strata-gtk: $(NATIVE_DEPS)
 	@mkdir -p $(@D)
 	$(CXX) $< $(GTK_FLAGS) -o $@.tmp
@@ -168,7 +149,7 @@ test-native: native build/ui/demo.pub $(BIN)/desktop-test
 	G_DEBUG=fatal-warnings GSETTINGS_BACKEND=memory GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
 	    WEBKIT_DISABLE_COMPOSITING_MODE=1 xvfb-run -a timeout 45 $(BIN)/desktop-test --catalog
 
-$(BIN)/desktop-test: tests/desktop.cpp tests/native_library.hpp tests/native_lab.hpp tests/native_files.hpp tests/native_catalog.hpp $(NATIVE_DEPS)
+$(BIN)/desktop-test: tests/desktop.cpp tests/native_library.hpp tests/native_release.hpp tests/native_signing.hpp tests/native_lab.hpp tests/native_files.hpp tests/native_catalog.hpp $(NATIVE_DEPS)
 	$(CXX) -isystem $(CRYPTO)/include -isystem .toolchain/native/usr/include $< $(GTK_FLAGS) -o $@
 
 
@@ -182,3 +163,36 @@ test-native-lab: native build/ui/demo.pub $(BIN)/desktop-test
 .PHONY: ui-bundle
 ui-bundle: ui
 	zip -qj -FS build/strata-ui-v1.zip ui/v1/tokens.css ui/v1/web.css build/ui/gtk.css build/ui/index.html build/ui/verified.svg ui/v1/README.md assets/strata.svg LICENSE
+
+.PHONY: test-https
+test-https: native build/ui/demo.pub $(BIN)/desktop-test
+	@mkdir -p build/desktop-check
+	G_DEBUG=fatal-warnings GSETTINGS_BACKEND=memory GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+	    WEBKIT_DISABLE_COMPOSITING_MODE=1 xvfb-run -a timeout 90 $(BIN)/desktop-test --https
+
+.PHONY: sdk
+sdk: $(BIN)/strata-sdk
+$(BIN)/strata-sdk: sdk/cli.cpp sdk/sign.hpp $(BIN)/packages.o
+	$(CXX) -isystem $(CRYPTO)/include -isystem .toolchain/native/usr/include $< $(PACKAGE_FLAGS) -o $@.tmp
+	mv $@.tmp $@
+
+.PHONY: migrate
+migrate: $(BIN)/strata-migrate
+	@test -n "$(OLD)" && test -n "$(NEW)" || { echo 'Set OLD and NEW to separate directories.'; exit 1; }
+	$(BIN)/strata-migrate "$(OLD)" "$(NEW)"
+
+$(BIN)/strata-migrate: desktop/migrate.cpp $(BIN)/packages.o
+	$(CXX) $< $(PACKAGE_FLAGS) -o $@.tmp
+	mv $@.tmp $@
+
+$(BIN)/probe: tests/sandbox_probe.c
+	$(CC) -pthread -Wall -Werror $< -o $@
+$(BIN)/core-test: tests/native_core.cpp $(BIN)/packages.o
+	$(CXX) $< $(PACKAGE_FLAGS) -o $@
+
+.PHONY: test-core
+test-core: all sdk pressure $(BIN)/solver-test $(BIN)/probe $(BIN)/core-test $(BIN)/strata-migrate
+	bash tests/run.sh
+
+$(BIN)/solver-test: examples/pressure-lab/tests/solver.cpp $(BIN)/packages.o
+	$(CXX) $< $(PACKAGE_FLAGS) -o $@

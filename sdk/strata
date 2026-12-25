@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-uv="$root/.toolchain/uv-dist/bin/uv"
-if [[ ! -x "$uv" ]]; then
-    echo 'Run make setup in the Strata checkout first.' >&2
-    exit 1
+if [[ ! -x "$root/build/linux-x86_64/strata-sdk" ]]; then
+    make -C "$root" sdk >&2
 fi
-exec "$uv" run --project "$root" --locked --offline python -I "$root/sdk/cli.py" "$@"
+exec "$root/build/linux-x86_64/strata-sdk" "$@"
