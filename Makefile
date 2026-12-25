@@ -103,7 +103,12 @@ release-demo: all python-env
 	$(PY) -m scripts.release_demo
 
 .PHONY: ui
-ui: build/ui/gtk.css build/ui/index.html
+ui: build/ui/gtk.css build/ui/index.html build/ui/verified.svg
+build/ui/verified.svg: ui/v1/tokens.css ui/v1/verified.svg.in ui/v1/compile.awk
+	@mkdir -p $(@D)
+	awk -f ui/v1/compile.awk $(word 1,$^) $(word 2,$^) >$@.tmp
+	mv $@.tmp $@
+
 build/ui/gtk.css: ui/v1/tokens.css ui/v1/gtk.css.in ui/v1/compile.awk
 	@mkdir -p $(@D)
 	awk -f ui/v1/compile.awk $(word 1,$^) $(word 2,$^) >$@.tmp
@@ -174,4 +179,4 @@ test-native-lab: native build/ui/demo.pub $(BIN)/desktop-test
 
 .PHONY: ui-bundle
 ui-bundle: ui
-	zip -qj -FS build/strata-ui-v1.zip ui/v1/tokens.css ui/v1/web.css build/ui/gtk.css build/ui/index.html ui/v1/README.md assets/strata.svg LICENSE
+	zip -qj -FS build/strata-ui-v1.zip ui/v1/tokens.css ui/v1/web.css build/ui/gtk.css build/ui/index.html build/ui/verified.svg ui/v1/README.md assets/strata.svg LICENSE

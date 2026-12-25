@@ -12,7 +12,7 @@ enum Event : Byte {
     Start = 0, App = 1, Kit = 2, Select = 3, Close = 4, Next = 5, Back = 6, Submit = 7,
     Once = 8, Session = 9, Deny = 10, Finish = 12, Return = 13, Stop = 14, Quit = 15,
     CloseActive = 16, Failure = 17, Installed = 18, Review = 19, Restore = 20, Sync = 21,
-    Redeem = 22, Release = 23
+    Redeem = 22, Release = 23, Remember = 24
 };
 static Byte worker, pending;
 static GtkWidget *cpu_check, *gpu_check;
@@ -96,7 +96,7 @@ static void run(Byte id, Byte device) {
 
 static void decision(GtkDialog *dialog, gint response, gpointer) {
     Byte mask = 0;
-    if (response == Once || response == Session) {
+    if (response == Once || response == Session || response == Remember) {
         if (cpu_check && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(cpu_check))) mask |= 1;
         if (gpu_check && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(gpu_check))) mask |= 2;
     }
@@ -105,7 +105,7 @@ static void decision(GtkDialog *dialog, gint response, gpointer) {
     prompt = nullptr;
     Byte id = pending;
     pending = 0;
-    if (!dispatch(response == Once || response == Session ? Byte(response) : Byte(Deny), id + 8 * mask))
+    if (!dispatch(response == Once || response == Session || response == Remember ? Byte(response) : Byte(Deny), id + 8 * mask))
         g_error("Unexpected dialog response");
     request.clear();
 }
@@ -131,6 +131,8 @@ static void ask(Byte id, Frame &frame) {
     auto *once = gtk_dialog_add_button(GTK_DIALOG(prompt), frame.text().c_str(), Once);
     gtk_widget_set_name(once, "install");
     gtk_dialog_add_button(GTK_DIALOG(prompt), frame.text().c_str(), Session);
+    string saved = frame.text();
+    if (!saved.empty()) gtk_dialog_add_button(GTK_DIALOG(prompt), saved.c_str(), Remember);
     gtk_dialog_set_default_response(GTK_DIALOG(prompt), GTK_RESPONSE_CANCEL);
     g_signal_connect(prompt, "response", G_CALLBACK(decision), nullptr);
     gtk_widget_show_all(prompt);
@@ -197,7 +199,7 @@ static void create(Byte id, Byte page) {
 }
 
 static bool dispatch(Byte event, Byte slot) {
-    Byte input[164] = {event, slot};
+    Byte input[165] = {event, slot};
     if (event == Installed && slot < G_N_ELEMENTS(entries) &&
         entries[slot].installed && !entries[slot].current()) {
         message("The installed file could not be verified.");
@@ -210,6 +212,7 @@ static bool dispatch(Byte event, Byte slot) {
         memcpy(input + 98, app.id.data(), app.id.size());
         input[162] = app.generation ? 2 : 1;
         input[163] = app.capabilities;
+        input[164] = entries[slot / 4].library->access(app);
     }
     if (event && !g_output_stream_write_all(g_subprocess_get_stdin_pipe(controller),
                                              input, event == Sync ? sizeof input : 2, nullptr, nullptr, nullptr))
@@ -217,10 +220,22 @@ static bool dispatch(Byte event, Byte slot) {
     Frame frame;
     std::optional<ReviewText> review_request;
     bool accepted = true;
+    string storage_error;
     for (Byte op = frame.next(); op != EndFrame; op = frame.next()) {
-        if (op <= Caption) { widget(op, frame); continue; }
+        if (op <= Caption || op == Indicator || op == IconAction) { widget(op, frame); continue; }
         if (op == Reject) { accepted = false; continue; }
         Byte id = frame.next();
+        if (op == Persist) {
+            Byte mask = frame.next(), success = 0;
+            if (id >= G_N_ELEMENTS(entries) || !entries[id].installed) g_error("Unknown installation");
+            try {
+                entries[id].library->remember(*entries[id].installed, mask);
+                success = 1;
+            } catch (const std::exception &e) { storage_error = e.what(); }
+            if (!g_output_stream_write_all(g_subprocess_get_stdin_pipe(controller), &success, 1,
+                                            nullptr, nullptr, nullptr)) g_error("Cannot confirm access change");
+            continue;
+        }
         if (op == Manage) {
             review_request = ReviewText{id == Restore, frame.next(), frame.text(), frame.text(), frame.text()};
             continue;
@@ -243,10 +258,7 @@ static bool dispatch(Byte event, Byte slot) {
             Byte mask = frame.next();
             if (mask != displayed_grants[id]) {
                 displayed_grants[id] = mask;
-                Json::Value info;
-                info["permissions"]["cpu"] = bool(mask & 1);
-                info["permissions"]["gpu"] = bool(mask & 2);
-                reply(id, info);
+                notify_access(id);
             }
             break;
         }
@@ -266,6 +278,7 @@ static bool dispatch(Byte event, Byte slot) {
         }
     }
     if (parents.size() != 1 || frame.pos != frame.used) g_error("Invalid display frame");
+    if (!storage_error.empty()) message(storage_error);
     if (review_request) manage(*review_request);
     return accepted;
 }

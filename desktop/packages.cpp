@@ -249,7 +249,9 @@ Library::Library(const string &root, string public_key) : key(std::move(public_k
         sqlite3_limit(db, SQLITE_LIMIT_LENGTH, 34 << 20);
         exec("PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA locking_mode=EXCLUSIVE;"
              "BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS app(slot INTEGER PRIMARY KEY, archive BLOB NOT NULL,"
-             "save BLOB, cache BLOB); COMMIT;");
+             "save BLOB, cache BLOB);"
+             "CREATE TABLE IF NOT EXISTS consent(singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
+             "publisher BLOB, app_id BLOB, digest BLOB, mask INTEGER); COMMIT;");
     } catch (...) { sqlite3_close(db); throw; }
 }
 
@@ -287,11 +289,44 @@ void Library::replace(const Package &candidate, bool restore) {
             write.bind(1, checked.raw);
             write.row();
         }
-        exec("COMMIT");
+        // Neither the new slot nor a restored snapshot inherits native authority.
+        exec("DELETE FROM consent; COMMIT;");
     } catch (...) {
         sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr);
         throw;
     }
+}
+
+// Keep this policy version in sync with host/grants.py. Changing it requires fresh consent.
+static string grant_binding(const Package &app) {
+    auto *hex = g_compute_checksum_for_data(G_CHECKSUM_SHA256,
+        reinterpret_cast<const unsigned char *>(app.raw.data()), app.raw.size());
+    string digest(hex);
+    g_free(hex);
+    return "linux-sandbox-v1:" + digest;
+}
+
+unsigned char Library::access(const Package &app) {
+    Query read(db, "SELECT mask FROM consent WHERE singleton=1 AND publisher=? AND app_id=? AND digest=?");
+    read.bind(1, app.publisher);
+    read.bind(2, app.id);
+    read.bind(3, grant_binding(app));
+    if (!read.row() || sqlite3_column_type(read.q, 0) != SQLITE_INTEGER) return 0;
+    auto value = sqlite3_column_int64(read.q, 0);
+    return value > 0 && value <= 3 && (value & app.capabilities) == value ? value : 0;
+}
+
+void Library::remember(const Package &app, unsigned char mask) {
+    auto live = load();
+    require(live && live->raw == app.raw && (mask & app.capabilities) == mask,
+            "Cannot change access for this installation.");
+    if (!mask) { exec("DELETE FROM consent"); return; }
+    Query write(db, "INSERT OR REPLACE INTO consent VALUES(1,?,?,?,?)");
+    write.bind(1, app.publisher);
+    write.bind(2, app.id);
+    write.bind(3, grant_binding(app));
+    sqlite3_bind_int(write.q, 4, mask);
+    write.row();
 }
 
 std::optional<string> Library::record(const Package &app, int slot, const string *value) {

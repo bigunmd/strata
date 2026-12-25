@@ -1,7 +1,7 @@
 """Native library UI. Only this trusted surface can install or remove apps."""
 from pathlib import Path
 
-from gi.repository import Gtk
+from gi.repository import Gtk, Pango
 
 from host.launcher import LaunchError, REGISTRY, ROOT, package
 from host.targets import native_target
@@ -31,6 +31,33 @@ def label(text, name):
 def button(title, action, name="action"):
     item = Gtk.Button(label=title, name=name, valign=Gtk.Align.CENTER)
     item.connect("clicked", lambda _: action())
+    return item
+
+
+def indicator(title, state, tip, revoke=None):
+    item = Gtk.MenuButton(name=state, valign=Gtk.Align.CENTER)
+    if state == "shield":
+        icon = Gtk.Image.new_from_file(str(ROOT / "build/ui/verified.svg"))
+    else:
+        glyph = {"locked": "changes-prevent", "granted": "object-select",
+                 "once": "document-open-recent", "saved": "starred"}[state]
+        item.set_label(title)
+        icon = Gtk.Image.new_from_icon_name(glyph + "-symbolic", Gtk.IconSize.MENU)
+    item.set_image(icon)
+    item.set_always_show_image(True)
+    item.set_tooltip_text(tip)
+    item.get_accessible().set_name(tip)
+    popup = Gtk.Popover.new(item)
+    popup.set_name("strata-popover")
+    panel = Gtk.Box(name="details", orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    text = Gtk.Label(label=tip, wrap=True, max_width_chars=38, selectable=True)
+    text.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    panel.add(text)
+    if revoke:
+        panel.add(revoke)
+    panel.show_all()
+    popup.add(panel)
+    item.set_popover(popup)
     return item
 
 
@@ -65,7 +92,6 @@ class Library(Gtk.ScrolledWindow):
         heading.add(self.link_button)
         heading.add(self.install_button)
         self.column.add(heading)
-        self.column.add(label("Install signed apps from a file or link. You control native access.", "hint"))
         if message:
             self.column.add(label(message, "message"))
         paths = sorted(self.store.apps.glob("*.strata"))
@@ -96,24 +122,22 @@ class Library(Gtk.ScrolledWindow):
         badge.set_valign(Gtk.Align.CENTER)
         row.add(badge)
         info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, valign=Gtk.Align.CENTER)
-        info.add(label(title, "name"))
-        detail = f"strata://{key}"
+        heading = Gtk.Box(spacing=4)
+        heading.add(label(title, "name"))
         if app:
-            status = "Approved file only" if app.local_trust else "Verified local publisher"
-            detail += f"   ·   v{manifest['version']}   ·   {status}"
+            scope = "Approved file only" if app.local_trust else "Trusted publisher"
+            tip = f"Verified: {app.signing}\n{scope}\nPublisher: {app.publisher_id}"
+            if app.cert:
+                tip += f"\nRelease keys: {app.cert.fingerprint}"
+            if app.local_trust:
+                tip += "\nRemoving this app clears approval. Other releases need a new review."
+            heading.add(indicator("", "shield", tip))
+            heading.add(label(manifest["version"], "version"))
+        info.add(heading)
         active = self.window.jobs.active == key
         if active:
-            detail += "   ·   Job running"
-        info.add(label(detail, "hint"))
-        if app and (app.cert or app.local_trust):
-            signer = label(f"{app.signing}   ·   {app.publisher}", "hint")
-            tooltip = f"Publisher: {app.publisher_id}"
-            if app.cert:
-                tooltip += f"\nRelease key pair: {app.cert.fingerprint}"
-            if app.local_trust:
-                tooltip += "\nRemoving this app clears approval. Other releases require a new review."
-            signer.set_tooltip_text(tooltip)
-            info.add(signer)
+            info.add(label("Job running", "hint"))
+        info.set_tooltip_text(f"strata://{key}")
         row.pack_start(info, True, True, 0)
         if app:
             remove = button("Remove", lambda: self.remove(app), "remove")
@@ -183,24 +207,24 @@ class Library(Gtk.ScrolledWindow):
             else:
                 card.add(self.data_controls[key])
         grants = Gtk.Box(spacing=12)
-        grants.add(label("Native access", "folder-title"))
         for cap in sorted(set(Access(manifest).modes.values())):
             temporary = sum(cap in t.access.tab for t in tabs)
             once = any(t.access.modes[m] == cap for t in tabs for m in t.access.remaining)
-            state = "Ask"
+            state, meaning = "locked", "no access. Strata will ask before use."
             if cap in saved:
-                state = "Remembered"
+                state, meaning = "saved", "remembered for this installation across restarts."
             elif temporary:
-                state = f"{temporary} tab" + ("s" if temporary > 1 else "")
+                state = "granted"
+                meaning = f"allowed in {temporary} open tab" + ("s." if temporary > 1 else ".")
             elif once:
-                state = "This action"
-            grants.add(label(f"{cap.upper()} · {state}", "hint"))
-            if cap in saved or temporary or once:
+                state, meaning = "once", "allowed for this action only."
+            revoke = None
+            if state != "locked":
                 revoke = button(f"Revoke {cap.upper()}",
                                 lambda c=cap: self.window.revoke(key, app, instance, c), "files")
-                revoke.set_tooltip_text("Remove saved and temporary access in all tabs for future launches")
+                meaning += " Revoke for future runs in all tabs."
                 self.revoke_buttons[key, cap] = revoke
-                grants.add(revoke)
+            grants.add(indicator(cap.upper(), state, f"{cap.upper()}: {meaning}", revoke))
         if app and not app.local_trust and manifest.get("updates"):
             def check():
                 try:

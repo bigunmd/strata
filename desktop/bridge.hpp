@@ -61,6 +61,7 @@ static void open_library() {
             refresh(i);
         } catch (const std::exception &e) {
             entry.error = e.what();
+            entry.installed.reset();
             entry.library.reset();
             dispatch(Sync, i * 4 + 1);
         }
@@ -138,6 +139,13 @@ static void reply(Byte id, const Json::Value &value) {
     Json::StreamWriterBuilder builder;
     builder["indentation"] = "";
     send(id, Json::writeString(builder, value));
+}
+
+static void notify_access(Byte id) {
+    Json::Value info;
+    info["permissions"]["cpu"] = bool(displayed_grants[id] & 1);
+    info["permissions"]["gpu"] = bool(displayed_grants[id] & 2);
+    reply(id, info);
 }
 
 static void sdk_error(Byte id, const string &reason) {
@@ -225,6 +233,7 @@ static void receive(Byte id, const string &payload) {
             info["actionAPI"] = info["storageAPI"] = 1;
             info["version"] = installed->version;
             reply(id, info);
+            if (displayed_grants[id]) notify_access(id);
         } else if (type == "storage") storage(id, msg);
         else if (pending) sdk_error(id, "A native permission request is pending.");
         else if (type == "finish") {

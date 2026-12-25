@@ -28,6 +28,11 @@ static gboolean lab_exercise(gpointer) {
         break;
     case 2:
         g_assert(lab.installed && lab.installed->id == "pressure-lab");
+        g_assert(style(35, "shield") && style(41, "shield") && style(55, "locked"));
+        g_assert(!gtk_widget_get_visible(widgets[56]) && style(57, "locked") && style(58, "locked"));
+        check_tip(35, "Verified signature: Ed25519");
+        check_tip(41, "Ed25519 + ML-DSA-65");
+        check_tip(57, "CPU: no access");
         snapshot(window, "multi-library");
         gtk_button_clicked(GTK_BUTTON(widgets[31]));
         break;
@@ -91,9 +96,11 @@ static gboolean lab_exercise(gpointer) {
     case 13:
         snapshot(window, "multi-result");
         g_assert(dispatch(Select, 1));
-        g_assert(!gtk_widget_get_visible(widgets[4]));
+        g_assert(style(3, "locked"));
         g_assert(dispatch(Select, 2));
-        g_assert(gtk_widget_get_visible(widgets[4]));
+        g_assert(style(3, "granted") && style(4, "granted"));
+        revoke(4);
+        g_assert(style(3, "granted") && style(4, "locked"));
         js(2, "$('width').value='1024';$('steps').value='32768';runModes(['single','multi']); true");
         break;
     case 14:
@@ -101,22 +108,33 @@ static gboolean lab_exercise(gpointer) {
         g_assert(worker == 2);
         g_assert(dispatch(Close, 2));
         g_assert(dispatch(Return, 0));
-        g_assert(!gtk_widget_get_visible(widgets[4]));
+        // The in-flight process can complete, but no future launch is allowed.
+        g_assert(style(3, "once") && !displayed_grants[2]);
+        check_tip(3, "this action only");
         gtk_button_clicked(GTK_BUTTON(widgets[6]));
         break;
     case 15:
         if (worker || js(2,"busy") == "true") return G_SOURCE_CONTINUE;
         g_assert(js(2,"results.single.cancelled && !results.multi") == "true");
+        g_assert(style(3, "locked"));
         js(2, "$('width').value='256';$('steps').value='1024';runModes(['cuda']); true");
         break;
     case 16:
         if (!prompt) return G_SOURCE_CONTINUE;
         g_assert(!cpu_check && gpu_check);
-        gtk_dialog_response(GTK_DIALOG(prompt), Once);
+        gtk_dialog_response(GTK_DIALOG(prompt), Remember);
         break;
     case 17:
         if (worker || js(2, "busy") == "true") return G_SOURCE_CONTINUE;
         g_assert(js(2, "results.cuda.ms>0 && frames.length===17") == "true");
+        g_assert(style(3, "locked") && style(4, "saved") && lab.library->access(*lab.installed) == 2);
+        g_assert(!library->access(*installed));
+        g_assert(dispatch(Select, 0));
+        gtk_button_clicked(GTK_BUTTON(widgets[41]));
+        break;
+    case 18:
+        g_assert(g_object_get_data(G_OBJECT(widgets[41]), "details"));
+        snapshot(window, "multi-shield");
         g_print("OK: two signed apps, signature checks, separate storage, Web, CPU, CUDA, detach, stop, retry\n");
         gtk_window_close(GTK_WINDOW(window));
         return G_SOURCE_REMOVE;

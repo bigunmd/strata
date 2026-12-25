@@ -53,6 +53,12 @@ static void interrupted_write() {
         g_assert(sqlite3_close(db) == SQLITE_OK);
         open_library();
     };
+    transaction_fixture("CREATE TRIGGER fixture BEFORE DELETE ON consent BEGIN SELECT RAISE(ABORT,'test'); END;");
+    refuses([] { library->remember(*installed, 0); });
+    g_assert(library->access(*installed) == 1);
+    refuses([] { library->replace(library->inspect(latest)); });
+    g_assert(library->load()->version == "0.1.0" && library->access(*installed) == 1);
+    transaction_fixture("DROP TRIGGER fixture;");
     transaction_fixture("CREATE TRIGGER fixture BEFORE INSERT ON app BEGIN SELECT RAISE(ABORT,'test'); END;");
     auto candidate = library->inspect(latest);
     refuses([&] { library->replace(candidate); });
@@ -113,13 +119,24 @@ static gboolean sdk_exercise(gpointer) {
         break;
     case 4:
         if (!prompt) return G_SOURCE_CONTINUE;
-        gtk_dialog_response(GTK_DIALOG(prompt), Session);
+        gtk_dialog_response(GTK_DIALOG(prompt), Remember);
         break;
     case 5: {
         if (worker || js(1, "cpu.disabled") == "true") return G_SOURCE_CONTINUE;
         g_print("Signed SDK: %s = %s\n", js(1, "statusLine.textContent").c_str(), js(1, "result.value").c_str());
         g_assert(js(1, "result.value") == "529" && js(1, "statusLine.textContent") == "Native CPU · Rattle");
         g_assert(!dispatch(Redeem, 1));
+        g_assert(style(3, "saved") && library->access(*installed) == 1);
+        auto other = *installed;
+        other.raw.back() ^= 1;
+        g_assert(!library->access(other));
+        other = *installed;
+        other.publisher += "x";
+        g_assert(!library->access(other));
+        other = *installed;
+        other.id += "-other";
+        g_assert(!library->access(other));
+        refuses([] { library->remember(*installed, 2); });
         string oversized(65537, 'x'), cache(262144, 'z');
         refuses([&] { library->record(*installed, 1, &oversized); });
         library->record(*installed, 2, &cache);
@@ -132,11 +149,14 @@ static gboolean sdk_exercise(gpointer) {
     }
     case 6:
         g_assert(installed->version == "0.1.0" && !library->load(2));
+        g_assert(library->access(*installed) == 1);
         interrupted_write();
+        g_assert(library->access(*installed) == 1);
         choose(32, true);
         break;
     case 7:
         g_assert(installed->version == "0.2.0" && library->load(2)->version == "0.1.0");
+        g_assert(!library->access(*installed) && style(55, "locked"));
         g_assert(!library->record(*installed, 2));
         refuses([] { library->inspect(first); });
         refuses([] { library->inspect(latest); });
@@ -163,6 +183,7 @@ static gboolean sdk_exercise(gpointer) {
         choose(33, true);
         break;
     case 11:
+        g_assert(!library->access(*installed) && style(55, "locked"));
         g_assert(installed->version == "0.1.0" && library->record(*installed, 1) == "23");
         choose(33, true);
         break;
@@ -172,6 +193,20 @@ static gboolean sdk_exercise(gpointer) {
         break;
     case 13:
         snapshot(window, "sdk-update");
+        gtk_button_clicked(GTK_BUTTON(widgets[31]));
+        break;
+    case 14:
+        if (webkit_web_view_is_loading(WEBKIT_WEB_VIEW(pages[1])) || js(1, "saved.textContent") != "Restored 42")
+            return G_SOURCE_CONTINUE;
+        js(1, "cpu.click()");
+        break;
+    case 15:
+        if (!prompt) return G_SOURCE_CONTINUE;
+        gtk_dialog_response(GTK_DIALOG(prompt), Remember);
+        break;
+    case 16:
+        if (worker || js(1, "cpu.disabled") == "true") return G_SOURCE_CONTINUE;
+        g_assert(style(3, "saved") && library->access(*installed) == 1);
         gtk_window_close(GTK_WINDOW(window));
         return G_SOURCE_REMOVE;
     }

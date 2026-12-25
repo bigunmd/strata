@@ -6,10 +6,13 @@ const OPEN_PACKAGE: u8 = 31;
 const REVIEW_BUTTON: u8 = 32;
 const RESTORE_BUTTON: u8 = 33;
 const PACKAGE_TITLE: u8 = 34;
-const PACKAGE_HELP: u8 = 35;
+const VERIFIED: u8 = 35;
+const VERSION: u8 = 52;
+const RIGHTS: u8 = 55;
+const SHIELD: u8 = 1;
 const ADDRESS: u8 = 2;
-const ACCESS: u8 = 3;
-const REVOKE_BUTTON: u8 = 4;
+const CPU: u8 = 3;
+const GPU: u8 = 4;
 const TASK: u8 = 5;
 const STOP_BUTTON: u8 = 6;
 const OPEN_APP: u8 = 7;
@@ -86,6 +89,64 @@ fn enabled(id: u8, on: bool) {
     byte(if on { 1 } else { 0 });
 }
 
+// Focusable status controls. A shield attests only to the checked signatures.
+#[unconfined]
+fn indicator(id: u8, device: u8) {
+    button(id, 0, 0); text(b"indicator");
+    if device == 1 { text(b"CPU"); }
+    else if device == 2 { text(b"GPU"); }
+    else { text(b""); }
+}
+
+#[unconfined]
+fn shield(m: &Model, id: u8, index: u8) {
+    pair(26, id);
+    byte(1);
+    pair(0, 0);
+    if m.formats[index as usize] == 2 {
+        text(b"Verified signatures: Ed25519 + ML-DSA-65");
+    } else {
+        text(b"Verified signature: Ed25519");
+    }
+}
+
+// 2 = ask, 3 = tab, 4 = action, 5 = remembered. Scope APPS means the active tab.
+fn status(m: &Model, scope: u8, device: u8) -> u8 {
+    let page = if scope == APPS { m.page[m.active as usize] } else { PACKAGE + scope };
+    if page >= PACKAGE {
+        let idx = (page - PACKAGE) as usize;
+        if (m.capabilities[idx] & device) == 0 { return 0; }
+        if (m.remembered[idx] & device) != 0 { return 5; }
+    } else if page != APP || device != 1 { return 0; }
+    let mut state = 2u8;
+    let mut i = 1u8;
+    while i < LIMIT {
+        if (scope != APPS || m.active == i) && m.page[i as usize] == page {
+            if (m.grant[i as usize] & device) != 0 { return 3; }
+            if (m.ticket == i && (m.authorized & device) != 0) ||
+                (m.running == i && m.device == device) { state = 4; }
+        }
+        i += 1;
+    }
+    state
+}
+
+#[unconfined]
+fn permission(m: &Model, id: u8, scope: u8, device: u8) {
+    let state = status(m, scope, device);
+    if state == 0 { visible(id, false); return; }
+    pair(26, id);
+    byte(state);
+    if state == 3 || state == 5 { pair(REVOKE, 8 * device + scope); }
+    else { pair(0, 0); }
+    if device == 1 { part(b"CPU: "); } else { part(b"GPU: "); }
+    if state == 5 { text(b"remembered for this app until revoked or replaced. Revoke in all tabs."); }
+    else if state == 4 { text(b"this action only. No permission saved."); }
+    else if state == 2 { text(b"no access. Strata will ask before use."); }
+    else if scope == APPS { text(b"allowed until this tab closes. Revoke for future runs."); }
+    else { text(b"allowed in open tabs. Revoke in all tabs."); }
+}
+
 #[unconfined]
 fn rail() {
     row(0, 4, false); text(b"tabs");
@@ -104,8 +165,9 @@ fn rail() {
     end();
     row(0, 10, false); text(b"toolbar");
     pair(9, ADDRESS); text(b"App address");
-    label(ACCESS, false); text(b"hint"); text(b"Native preview");
-    button(REVOKE_BUTTON, REVOKE, 0); text(b"revoke"); text(b"Revoke access");
+    indicator(SHIELD, 0);
+    indicator(CPU, 1);
+    indicator(GPU, 2);
     end();
     row(TASK, 12, false); text(b"manager");
     label(STATUS, true); text(b"state"); text(b"Native task");
@@ -122,12 +184,6 @@ fn card(page: u8) {
     column(4, true); text(b"info");
     label(0, false); text(b"name");
     if page == APP { text(b"Pore Volume"); } else { text(b"UI kit"); }
-    label(0, false); text(b"hint");
-    if page == APP {
-        text(b"Bundled Rattle app  /  CPU access on request");
-    } else {
-        text(b"Palette, typography and interactive controls");
-    }
     end();
     let button_id = if page == APP { OPEN_APP } else { OPEN_KIT };
     button(button_id, page, 0); text(b"install"); text(b"Open");
@@ -150,14 +206,50 @@ fn packages(index: u8) {
     let offset = index * 6;
     row(36 + offset, 12, false); text(b"card");
     label(49 + index, false); text(b"badge"); text(b"APP");
-    column(4, true); text(b"info");
+    row(0, 3, true); text(b"info");
     label(PACKAGE_TITLE + offset, false); text(b"name"); text(b"Local package");
-    label(PACKAGE_HELP + offset, false); text(b"hint"); text(b"SDK v1");
+    indicator(VERIFIED + offset, 0);
+    label(VERSION + index, false); text(b"version"); text(b"");
     end();
+    indicator(RIGHTS + 2 * index, 1);
+    indicator(RIGHTS + 2 * index + 1, 2);
     button(RESTORE_BUTTON + offset, RESTORE, index); text(b"action"); text(b"Restore");
     button(REVIEW_BUTTON + offset, REVIEW, index); text(b"action"); text(b"Install");
     button(OPEN_PACKAGE + offset, PACKAGE, index); text(b"install"); text(b"Open");
     end();
+}
+
+// The verified caption has a printable ASCII name and a final version word.
+#[unconfined]
+fn identity(m: &Model, index: u8) {
+    let start = (index as usize) * 96;
+    let mut split = start;
+    let mut i = start;
+    while i < start + 96 && m.title[i] != 0 {
+        if m.title[i] == 32 { split = i; }
+        i += 1;
+    }
+    let end = i;
+    pair(13, 49 + index);
+    i = start;
+    let mut count = 0u8;
+    while i < split && count < 2 {
+        if i == start || m.title[i - 1] == 32 {
+            let c = m.title[i];
+            byte(if c >= 97 && c <= 122 { c - 32 } else { c });
+            count += 1;
+        }
+        i += 1;
+    }
+    pair(0, 0);
+    pair(13, PACKAGE_TITLE + index * 6);
+    i = start;
+    while i < split { byte(m.title[i]); i += 1; }
+    pair(0, 0);
+    pair(13, VERSION + index);
+    i = split + 1;
+    while i < end { byte(m.title[i]); i += 1; }
+    pair(0, 0);
 }
 
 #[unconfined]
@@ -167,38 +259,26 @@ fn package_state(m: &Model, room: bool, index: u8) {
     visible(36 + offset, state != 0);
     if state == 0 { return; }
     let installed = state >= 2;
-    pair(13, 49 + index);
-    if installed {
-        if m.formats[index as usize] == 2 { text(b"V2"); } else { text(b"V1"); }
-        byte(0);
-    } else {
-        text(b""); byte(index + 1);
-    }
     let busy = crate::package_open(m, index);
     visible(OPEN_PACKAGE + offset, installed);
     enabled(OPEN_PACKAGE + offset, room);
     enabled(REVIEW_BUTTON + offset, !busy);
     enabled(RESTORE_BUTTON + offset, !busy);
     visible(RESTORE_BUTTON + offset, state == 3);
-    pair(13, REVIEW_BUTTON + offset);
-    if installed { text(b"Update"); } else { text(b"Install"); }
-    byte(0);
-    pair(13, PACKAGE_TITLE + offset);
-    if installed { title(m, index); } else { text(b"Install a signed app"); }
-    byte(0);
-    pair(13, PACKAGE_HELP + offset);
-    if busy {
-        text(b"Close all copies before switching versions.");
-    } else if installed {
-        if m.formats[index as usize] == 2 {
-            text(b"Ed25519 + ML-DSA-65 verified");
-        } else {
-            text(b"Ed25519 verified");
-        }
+    if installed {
+        identity(m, index);
+        shield(m, VERIFIED + offset, index);
+        pair(28, REVIEW_BUTTON + offset); byte(1);
+        if busy { text(b"Close the app tabs to update"); } else { text(b"Update from a signed file"); }
+        pair(28, RESTORE_BUTTON + offset); byte(2);
+        if busy { text(b"Close the app tabs to restore"); } else { text(b"Restore the previous version and save"); }
     } else {
-        text(b"Trusted publisher only  /  Review before installing");
+        pair(13, 49 + index); text(b""); byte(index + 1);
+        pair(13, PACKAGE_TITLE + offset); text(b"Install a signed app"); byte(0);
+        visible(VERIFIED + offset, false);
     }
-    byte(0);
+    permission(m, RIGHTS + 2 * index, index, 1);
+    permission(m, RIGHTS + 2 * index + 1, index, 2);
 }
 
 #[unconfined]
@@ -209,7 +289,7 @@ pub fn layout() {
     column(16, true); text(b"library");
     column(10, false); text(b"catalog");
     label(0, false); text(b"headline"); text(b"App library");
-    label(INFO, false); text(b"hint"); text(b"Choose an app to open in a new tab.");
+    label(INFO, false); text(b"hint"); text(b"Tab limit reached. Close a tab to open another app.");
     label(0, false); text(b"section"); text(b"SIGNED APPS");
     let mut index = 0u8;
     while index < APPS { packages(index); index += 1; }
@@ -236,7 +316,7 @@ fn tabs(m: &Model) {
                 if page >= PACKAGE { title(m, page - PACKAGE); }
                 else if page == APP { text(b"Pore Volume"); } else { text(b"UI kit"); }
                 byte(i);
-                if page >= PACKAGE { pair(25, i); byte(m.grant[i as usize]); }
+                if page >= PACKAGE { pair(25, i); byte(crate::access(m, i)); }
             }
         }
         i += 1;
@@ -261,22 +341,10 @@ fn toolbar(m: &Model) {
         text(b"strata://library");
     }
     byte(0);
-    let grant = m.grant[m.active as usize];
-    let allowed = grant != 0;
-    visible(REVOKE_BUTTON, allowed);
-    pair(13, ACCESS);
-    if grant == 3 {
-        text(b"CPU + GPU allowed");
-    } else if grant == 2 {
-        text(b"GPU allowed for this tab");
-    } else if grant == 1 {
-        text(b"CPU allowed for this tab");
-    } else if page == APP || page >= PACKAGE {
-        text(b"Ask before native runs");
-    } else {
-        text(b"Native preview");
-    }
-    byte(0);
+    if page >= PACKAGE { shield(m, SHIELD, page - PACKAGE); }
+    else { visible(SHIELD, false); }
+    permission(m, CPU, APPS, 1);
+    permission(m, GPU, APPS, 2);
 }
 
 #[unconfined]
@@ -309,13 +377,7 @@ pub fn draw(m: &Model) {
     while index < APPS { package_state(m, room, index); index += 1; }
     enabled(OPEN_APP, room);
     enabled(OPEN_KIT, room);
-    pair(13, INFO);
-    if room {
-        text(b"Open an app in a new tab. Each tab has its own native access.");
-    } else {
-        text(b"Tab limit reached. Close a tab to open another app.");
-    }
-    byte(0);
+    visible(INFO, !room);
     pair(14, m.active);
     byte(0);
 }
@@ -327,13 +389,16 @@ pub fn prompt(m: &Model, slot: u8, missing: u8) {
     let page = m.page[slot as usize];
     if page >= PACKAGE { title(m, page - PACKAGE); } else { text(b"Pore Volume"); }
     if missing >= 2 {
-        text(b"Only allow trusted code. GPU access exposes the shared driver and has no video memory quota. Closing this tab clears access.");
-    } else {
+        text(b"Only allow trusted code. GPU access exposes the shared driver and has no video memory quota. Remembered access applies across restarts until revoked or replaced.");
+    } else if page == APP {
         text(b"Allow native CPU access? Linux restricts files and network access. Closing this tab clears access.");
+    } else {
+        text(b"Allow native CPU access? Linux restricts files and network access. Remembered access applies across restarts until revoked or replaced.");
     }
     if page >= PACKAGE { text(b"Skip new access"); } else { text(b"Cancel"); }
     text(b"Allow once");
     text(b"Until tab closes");
+    if page >= PACKAGE { text(b"Remember for this app"); } else { text(b""); }
 }
 
 #[unconfined]

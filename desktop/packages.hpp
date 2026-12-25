@@ -35,6 +35,8 @@ public:
     std::optional<Package> load(int slot = 1);
     Package inspect(const string &path);
     void replace(const Package &candidate, bool restore = false);
+    unsigned char access(const Package &app);
+    void remember(const Package &app, unsigned char mask);
     std::optional<string> record(const Package &app, int slot, const string *value = nullptr);
 };
 }

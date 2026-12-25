@@ -15,10 +15,11 @@ enum Operation : Byte {
     Visible = 6, Enabled = 7, Brand = 8, Address = 9, WindowTitle = 10,
     Stack = 11, Active = 12, Caption = 13, ShowPage = 14, Prompt = 15,
     CreatePage = 16, DestroyPage = 17, Launch = 18, CancelJob = 19,
-    Deliver = 20, ShowError = 21, Reject = 22, Issue = 23, Manage = 24, Permissions = 25
+    Deliver = 20, ShowError = 21, Reject = 22, Issue = 23, Manage = 24, Permissions = 25,
+    Indicator = 26, Persist = 27, IconAction = 28
 };
 static GSubprocess *controller;
-static GtkWidget *window, *stack, *prompt, *pages[6], *widgets[52];
+static GtkWidget *window, *stack, *prompt, *pages[6], *widgets[61];
 static std::vector<GtkWidget *> parents;
 static bool dispatch(Byte event, Byte slot);
 
@@ -66,9 +67,85 @@ static void append(GtkWidget *child, bool grow = false) {
     gtk_widget_show(child);
 }
 
-static void click(GtkButton *, gpointer data) {
+static void describe(GtkWidget *item, const string &tip) {
+    gtk_widget_set_tooltip_text(item, tip.c_str());
+    atk_object_set_name(gtk_widget_get_accessible(item), tip.c_str());
+}
+
+static void click(GtkButton *button, gpointer data) {
     auto binding = GPOINTER_TO_UINT(data);
-    dispatch(binding >> 8, binding & 255);
+    if (binding) {
+        dispatch(binding >> 8, binding & 255);
+        return;
+    }
+    auto *item = GTK_WIDGET(button);
+    if (auto *open = g_object_get_data(G_OBJECT(item), "details")) {
+        gtk_popover_popdown(GTK_POPOVER(open));
+        return;
+    }
+    auto *popover = gtk_popover_new(item);
+    g_object_set_data(G_OBJECT(item), "details", popover);
+    gtk_widget_set_name(popover, "strata-popover");
+    auto *panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_name(panel, "details");
+    auto *label = gtk_label_new(atk_object_get_name(gtk_widget_get_accessible(item)));
+    gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(label), 34);
+    gtk_container_add(GTK_CONTAINER(panel), label);
+    auto action = g_object_get_data(G_OBJECT(item), "action");
+    if (action) {
+        string title = "Revoke " + string(gtk_button_get_label(button));
+        auto *revoke = gtk_button_new_with_label(title.c_str());
+        g_signal_connect(revoke, "clicked", G_CALLBACK(click), action);
+        gtk_container_add(GTK_CONTAINER(panel), revoke);
+    }
+    gtk_container_add(GTK_CONTAINER(popover), panel);
+    g_signal_connect(popover, "closed", G_CALLBACK(+[](GtkPopover *view, gpointer source) {
+        g_object_set_data(G_OBJECT(source), "details", nullptr);
+        g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, +[](gpointer closed) -> gboolean {
+            gtk_widget_destroy(GTK_WIDGET(closed));
+            return G_SOURCE_REMOVE;
+        }, g_object_ref(view), g_object_unref);
+    }), item);
+    gtk_widget_show_all(popover);
+    gtk_popover_popup(GTK_POPOVER(popover));
+}
+
+static void status_icon(GtkWidget *w, Byte op, Frame &frame) {
+    Byte state = frame.next();
+    unsigned action = 0;
+    if (op == Indicator) {
+        action = unsigned(frame.next()) << 8;
+        action |= frame.next();
+    }
+    string tip = frame.text();
+    if (op == Indicator) gtk_widget_show(w);
+    g_object_set_data(G_OBJECT(w), "action", GUINT_TO_POINTER(action));
+    if (auto *old = atk_object_get_name(gtk_widget_get_accessible(w)); old && tip == old) return;
+    if (auto *open = g_object_get_data(G_OBJECT(w), "details"))
+        gtk_popover_popdown(GTK_POPOVER(open));
+    GtkWidget *image;
+    if (op == IconAction) {
+        gtk_widget_set_name(w, "icon-action");
+        gtk_button_set_label(GTK_BUTTON(w), nullptr);
+        image = gtk_image_new_from_icon_name(state == 1 ? "view-refresh-symbolic" : "edit-undo-symbolic",
+                                             GTK_ICON_SIZE_MENU);
+    } else if (state == 1) {
+        gtk_widget_set_name(w, "shield");
+        gtk_button_set_label(GTK_BUTTON(w), nullptr);
+        image = gtk_image_new_from_file("build/ui/verified.svg");
+    } else {
+        static const char *styles[] = {"locked", "granted", "once", "saved"};
+        static const char *icons[] = {"changes-prevent-symbolic", "object-select-symbolic",
+                                      "document-open-recent-symbolic", "starred-symbolic"};
+        if (state < 2 || state > 5) g_error("Invalid access indicator");
+        gtk_widget_set_name(w, styles[state - 2]);
+        image = gtk_image_new_from_icon_name(icons[state - 2], GTK_ICON_SIZE_MENU);
+    }
+    gtk_button_set_always_show_image(GTK_BUTTON(w), true);
+    gtk_button_set_image(GTK_BUTTON(w), image);
+    gtk_widget_show(image);
+    describe(w, tip);
 }
 
 static void widget(Byte op, Frame &frame) {
@@ -139,7 +216,8 @@ static void widget(Byte op, Frame &frame) {
     } else {
         if (id >= G_N_ELEMENTS(widgets) || !widgets[id]) g_error("Missing widget");
         auto *w = widgets[id];
-        if (op == Visible) gtk_widget_set_visible(w, frame.next());
+        if (op == Indicator || op == IconAction) status_icon(w, op, frame);
+        else if (op == Visible) gtk_widget_set_visible(w, frame.next());
         else if (op == Enabled) gtk_widget_set_sensitive(w, frame.next());
         else if (op == Active) {
             auto style = gtk_widget_get_style_context(w);

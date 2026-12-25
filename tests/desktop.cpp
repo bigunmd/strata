@@ -42,6 +42,28 @@ static void key(guint code, bool shift = false) {
     g_assert(shortcut(window, &event, nullptr));
 }
 
+static bool style(int id, const char *name) {
+    return gtk_widget_get_visible(widgets[id]) && !strcmp(gtk_widget_get_name(widgets[id]), name);
+}
+
+static void check_tip(int id, const char *expected) {
+    gchar *tip = gtk_widget_get_tooltip_text(widgets[id]);
+    g_assert(tip && strstr(tip, expected));
+    g_assert_cmpstr(atk_object_get_name(gtk_widget_get_accessible(widgets[id])), ==, tip);
+    g_free(tip);
+}
+
+static void revoke(int id) {
+    gtk_button_clicked(GTK_BUTTON(widgets[id]));
+    auto *details = GTK_BIN(g_object_get_data(G_OBJECT(widgets[id]), "details"));
+    g_assert(details);
+    GList *controls = gtk_container_get_children(GTK_CONTAINER(gtk_bin_get_child(details)));
+    auto *action = GTK_BUTTON(g_list_last(controls)->data);
+    g_assert(action);
+    gtk_button_clicked(action);
+    g_list_free(controls);
+}
+
 static gboolean exercise(gpointer) {
     static int step;
     switch (step) {
@@ -72,7 +94,7 @@ static gboolean exercise(gpointer) {
                 return channels[0]*.2126 + channels[1]*.7152 + channels[2]*.0722;
             }
             return [['surface','action'],['canvas','muted'],['mint','rail'],['surface','danger'],
-                    ['tint','hover'],['rail-ink','rail-hover']].every(([light,dark])=>
+                    ['danger-tint','danger'],['subtle','ink'],['tint','hover'],['rail-ink','rail-hover']].every(([light,dark])=>
                 (luminance(light)+.05)/(luminance(dark)+.05)>=4.5);
         })())JS") == "true");
         g_assert(js(Kit, "form.requestSubmit();feedback.textContent") == "Preview updated.");
@@ -131,7 +153,7 @@ static gboolean exercise(gpointer) {
         break;
     case 11:
         if (worker) return G_SOURCE_CONTINUE;
-        g_assert(!gtk_widget_get_visible(widgets[4]));
+        g_assert(style(3, "locked"));
         g_assert(js(1, "cols.value") == "65");
         g_assert(js(3, "result.textContent") == "2058 L");
         js(1, "cols.value='4';rows.value='3';button.click()");
@@ -139,7 +161,7 @@ static gboolean exercise(gpointer) {
     case 12:
         if (!prompt) return G_SOURCE_CONTINUE;
         gtk_dialog_response(GTK_DIALOG(prompt), Once);
-        g_assert(worker == 1);
+        g_assert(worker == 1 && style(3, "once"));
         g_assert(dispatch(Close, 1));
         g_assert(!gtk_widget_get_visible(widgets[11]));
         g_assert(!dispatch(Select, 1));
@@ -147,19 +169,19 @@ static gboolean exercise(gpointer) {
         break;
     case 13:
         if (worker) return G_SOURCE_CONTINUE;
-        g_assert(gtk_widget_get_visible(widgets[4]));
+        g_assert(style(3, "granted"));
         g_assert(gtk_widget_get_visible(widgets[5]));
         snapshot(window, "detached");
         g_assert(dispatch(Return, 0));
         g_assert(gtk_stack_get_visible_child(GTK_STACK(stack)) == pages[1]);
-        g_assert(!gtk_widget_get_visible(widgets[4]));
+        g_assert(style(3, "locked"));
         g_assert(js(1, "result.textContent") == "2058 L");
         gtk_button_clicked(GTK_BUTTON(widgets[23]));
         break;
     case 14:
         snapshot(window, "tabs");
-        gtk_button_clicked(GTK_BUTTON(widgets[4]));
-        g_assert(!gtk_widget_get_visible(widgets[4]));
+        revoke(3);
+        g_assert(style(3, "locked"));
         js(3, "button.click()");
         break;
     case 15:
@@ -263,8 +285,36 @@ int main(int argc, char **argv) {
         g_timeout_add(150, +[](gpointer) -> gboolean {
             if (webkit_web_view_is_loading(WEBKIT_WEB_VIEW(pages[1])) || js(1, "saved.textContent") == "")
                 return G_SOURCE_CONTINUE;
-            g_assert(js(1, "saved.textContent") == "Restored 42" && !gtk_widget_get_visible(widgets[4]));
-            snapshot(window, "sdk-restart");
+            static int stage;
+            g_assert(js(1, "saved.textContent") == "Restored 42");
+            if (!stage) {
+                g_assert(!worker && !prompt && style(3, "saved") && style(1, "shield"));
+                check_tip(1, "Ed25519");
+                check_tip(3, "remembered");
+                snapshot(window, "sdk-restart");
+                js(1, "cpu.click()");
+                ++stage;
+                return G_SOURCE_CONTINUE;
+            }
+            if (stage == 1) {
+                g_assert(!prompt);
+                if (worker || js(1, "cpu.disabled") == "true") return G_SOURCE_CONTINUE;
+                g_assert(js(1, "result.value") == "1764");
+                g_assert(dispatch(Select, 0));
+                gtk_button_clicked(GTK_BUTTON(widgets[31]));
+                g_assert(pages[2] && style(3, "saved"));
+                g_assert(dispatch(Select, 0) && style(55, "saved"));
+                revoke(55);
+                g_assert(!library->access(*installed) && style(55, "locked"));
+                g_assert(dispatch(Select, 2) && style(3, "locked"));
+                g_assert(dispatch(Select, 1) && style(3, "locked"));
+                js(1, "cpu.click()");
+                ++stage;
+                return G_SOURCE_CONTINUE;
+            }
+            if (!prompt) return G_SOURCE_CONTINUE;
+            gtk_dialog_response(GTK_DIALOG(prompt), GTK_RESPONSE_CANCEL);
+            g_assert(!worker);
             gtk_window_close(GTK_WINDOW(window));
             return G_SOURCE_REMOVE;
         }, nullptr);
@@ -295,7 +345,7 @@ int main(int argc, char **argv) {
         int rc;
         g_assert(g_spawn_sync(nullptr, child, nullptr, G_SPAWN_DEFAULT, nullptr, nullptr,
                               nullptr, nullptr, &rc, nullptr) && rc == 0);
-        g_print("OK: restored 42 in a fresh GTK process without a grant\n");
+        g_print("OK: restored 42 and CPU access in a fresh GTK process, revoked in both tabs\n");
     }
     entries[1].library.reset();
     unlink((string(root) + "/entry-2/native.sqlite").c_str());
