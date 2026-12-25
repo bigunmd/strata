@@ -2,7 +2,7 @@
 
 Strata's optional package v2 uses **Ed25519 and ML-DSA-65**. Both signatures must verify on the release history and on the package. The app SDK, WebKit protocol and app version have independent version numbers. The [existing public demo](../apps/square-lab/index.md) and legacy publishers continue to use package v1.
 
-This experimental format uses the [cryptography library](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/mldsa/) for the [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) signature algorithm. The Strata format and trust policy have not been independently audited. [Hybrid TLS](../releases.md#transport-policy) is a separate choice for transport.
+This experimental format uses the [OpenSSL EVP](https://docs.openssl.org/3.5/man7/EVP_SIGNATURE-ML-DSA/) for the [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) signature algorithm. The Strata format and trust policy have not been independently audited. [Hybrid TLS](../releases.md#transport-policy) is a separate choice for transport.
 
 ## Try it with disposable keys
 

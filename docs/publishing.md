@@ -18,6 +18,7 @@ Open the local URL printed by mdBook. Stop the development server with Ctrl+C an
 | Output | Purpose |
 | --- | --- |
 | `build/site/index.html` | Searchable site with code copying and a light/dark switch |
+| `build/site/search/search_index.json` | Page titles, canonical relative locations and Markdown for search clients |
 | `build/site/llms.txt` | Short index with canonical links |
 | `build/site/llms-full.txt` | Combined SDK guides and contract |
 | `build/site/sdk/v1/contract.json` | Exact contract shipped with the CLI |

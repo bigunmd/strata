@@ -21,7 +21,7 @@ if [[ $* == serve ]]; then
     mdbook serve "$dir" --hostname 127.0.0.1 --port 8000 -d "$dir/local"
 else
     mdbook build "$dir" -d "$dir/site"
-    for page in index.html sdk/agents/index.html sdk/quickstart/index.html sdk/v1/contract.json llms.txt llms-full.txt; do
+    for page in search/search_index.json assets/strata.svg index.html sdk/agents/index.html sdk/quickstart/index.html sdk/v1/contract.json llms.txt llms-full.txt; do
         test -s "$dir/site/$page"
     done
     cmp docs/apps/square-lab/latest.strata "$dir/site/apps/square-lab/latest.strata"

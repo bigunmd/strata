@@ -53,6 +53,6 @@ This applies to Strata's package downloader. A conventional browser opening a la
 
 The public page links to `http://localhost:8791/square-lab`. The opt-in helper binds to IPv4 loopback only. A second explicit click uses a same-origin token. The helper can open the installed app or fetch only the pinned first release over HTTPS. It checks the exact first-release digest against the checkout. Local software running as your user can still contact the helper. No operating system URL handler is registered.
 
-The [launcher](../demo/server.py) pins only the demo public key. Its default library is `~/.local/share/strata-native-links/8791`. Close the window to stop the helper. For a fresh run set `STRATA_DEMO_ROOT` to a new private directory. Existing installations in the regular Strata library are untouched.
+The [native handoff](../desktop/handoff.hpp) pins only the demo public key. Its default library is `~/.local/share/strata-native-links/8791`. Close the window to stop the helper. For a fresh run set `STRATA_DEMO_ROOT` to a new private directory. Existing installations in the regular Strata library are untouched.
 
 [Transport and store tests](../tests/native_release.hpp) · [Browser tests](../tests/native_release.hpp) · [Demo builder](../examples/square-lab/releases.sh)

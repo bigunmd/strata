@@ -29,4 +29,4 @@ If the local handoff is unavailable, copy a link into **App library → Install 
 | [Square Lab 0.1.0](square-lab-0.1.0.strata) | Save a number and check for updates |
 | [Square Lab 0.2.0](latest.strata) | Restore a saved input and try 42 |
 
-The demo verifies packages against a public key pinned in the [demo launcher](../../../demo/server.py). Its SHA-256 fingerprint is `1f7f0f4fc76a83d0ce55eaa8f7ee4cdd89a9daf0170518ffa194fbb3edf2d117`. Trust only reviewed releases. Closing the demo window stops the local handoff. The demo library persists separately.
+The demo verifies packages against a public key pinned in the [demo publisher record](../../../examples/square-lab/publisher.b64). Its SHA-256 fingerprint is `1f7f0f4fc76a83d0ce55eaa8f7ee4cdd89a9daf0170518ffa194fbb3edf2d117`. Trust only reviewed releases. Closing the demo window stops the local handoff. The demo library persists separately.

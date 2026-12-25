@@ -1,5 +1,6 @@
 use strict;
 use warnings;
+use Encode ();
 use Cwd qw(abs_path);
 use File::Basename qw(dirname);
 use File::Path qw(make_path);
@@ -62,20 +63,24 @@ for my $key (qw(sdk actions protocol)) {
 }
 my $codec=JSON::PP->new->canonical;
 my %cases=map { $codec->encode($_)=>1 } @{decode_json(readfile("sdk/starter/cases.json"))};
-while ($reference=~/^...json\n(.*?)\n\x60\x60\x60/msg) {
+while ($reference=~/^\x60\x60\x60json\n(.*?)\n\x60\x60\x60/msg) {
     for my $case (@{decode_json($1)}) { die "Unknown JSON case" unless $cases{$codec->encode($case)}; }
 }
 my $summary="# Strata\n\n";
 my %titles;
+my @search;
 for my $src (@order) {
     my $text=transform($src,0);
     $text=~/^# (.*)$/m or die "Missing title $src";
     $titles{$src}=$1;
+    push @search, {title=>Encode::decode_utf8($titles{$src}), location=>page($src), text=>Encode::decode_utf8($text)};
     my $path=page($src)."index.md";
     $summary.="- [$1]($path)\n";
     put("$dir/$path",$text);
 }
 put("$dir/SUMMARY.md",$summary);
+put("$dir/search/search_index.json",encode_json({docs=>\@search}));
+put("$dir/assets/strata.svg",readfile("assets/strata.svg"));
 my $index="# Strata SDK v1\n\n";
 my $full=$index;
 my $wiki="# Strata developer guides\n\n";
