@@ -252,6 +252,7 @@ Library::Library(const string &root, string public_key) : key(std::move(public_k
         exec("PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA locking_mode=EXCLUSIVE;"
              "BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS app(slot INTEGER PRIMARY KEY, archive BLOB NOT NULL,"
              "save BLOB, cache BLOB);"
+             "CREATE TABLE IF NOT EXISTS retained(slot INTEGER PRIMARY KEY, id BLOB, publisher BLOB, schema BLOB);"
              "CREATE TABLE IF NOT EXISTS location(slot INTEGER PRIMARY KEY, folder BLOB, token BLOB);"
              "CREATE TABLE IF NOT EXISTS consent(singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
              "publisher BLOB, app_id BLOB, digest BLOB, mask INTEGER); COMMIT;");
@@ -275,11 +276,59 @@ Package Library::inspect(const string &path) {
 
 #include "records.hpp"
 
+string Library::retained_id() {
+    Query read(db, "SELECT id FROM retained WHERE slot=1");
+    return read.row() ? read.blob(0) : "";
+}
+
+void Library::check_reinstall(const Package &app) {
+    Query read(db, "SELECT id,publisher,schema FROM retained WHERE slot=1");
+    if (!read.row()) return;
+    require(read.blob(0) == app.id && read.blob(1) == app.publisher,
+            "Saved data belongs to another app or publisher.");
+    require(read.blob(2) == app.schema, "Reinstall a version with the original save format first.");
+}
+
+void Library::remove(const Package &app, bool erase) {
+    auto active = load();
+    require(active && active->raw == app.raw, "Installation changed.");
+    string path = folder(app);
+    struct stat st{};
+    {
+        Attachment store(db);
+        store.connect(app, path);
+        require(!lstat((path + "/records.sqlite").c_str(), &st), "Cannot inspect active data.");
+        exec("BEGIN IMMEDIATE");
+        try {
+            exec("DELETE FROM main.app; DELETE FROM main.consent; DELETE FROM main.retained;");
+            if (erase) {
+                exec("DELETE FROM vault.records; DELETE FROM main.location;");
+            } else {
+                exec("UPDATE vault.records SET cache=NULL");
+                Query keep(db, "INSERT INTO main.retained VALUES(1,?,?,?)");
+                keep.bind(1, app.id);
+                keep.bind(2, app.publisher);
+                keep.bind(3, app.schema);
+                keep.row();
+            }
+            exec("COMMIT");
+        } catch (...) {
+            sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr);
+            throw;
+        }
+    }
+    if (erase) remove_store(path, st);
+}
+
 void Library::replace(const Package &candidate, bool restore) {
     auto checked = verify(candidate.raw, key);
     auto active = load();
     Attachment store(db);
     if (active) store.connect(*active, folder(*active));
+    else if (!retained_id().empty()) {
+        check_reinstall(checked);
+        store.connect(checked, current_folder(db));
+    }
     exec("BEGIN IMMEDIATE");
     try {
         if (active) exec("UPDATE app SET (save,cache)=(SELECT save,cache FROM vault.records) WHERE slot=1");
@@ -300,7 +349,7 @@ void Library::replace(const Package &candidate, bool restore) {
         if (active) exec("UPDATE vault.records SET (save,cache)=(SELECT save,cache FROM app WHERE slot=1);"
                          "UPDATE app SET save=NULL,cache=NULL WHERE slot=1;");
         // Neither the new slot nor a restored snapshot inherits native authority.
-        exec("DELETE FROM consent; COMMIT;");
+        exec("DELETE FROM retained; DELETE FROM consent; COMMIT;");
     } catch (...) {
         sqlite3_exec(db, "ROLLBACK", nullptr, nullptr, nullptr);
         throw;

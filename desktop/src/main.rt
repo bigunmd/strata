@@ -29,7 +29,13 @@ const REMEMBER: u8 = 24;
 const SHOW_TASKS: u8 = 25;
 const FILES: u8 = 26;
 const TASKS: u8 = 6;
-const APPS: u8 = 3;
+const INSTALL: u8 = 27;
+const REMOVE: u8 = 28;
+const BROWSE: u8 = 29;
+const BIND: u8 = 30;
+const ROWS: u8 = 3;
+// Three visible cards plus up to five off-page owners. Never recycle a live handle.
+const APPS: u8 = 8;
 const LIMIT: u8 = 6;
 
 // Slot zero is the pinned library. A detached worker keeps its slot reserved
@@ -48,12 +54,14 @@ struct Model {
     requested: u8,
     authorized: u8,
     device: u8,
-    catalog: [u8; 3],
-    title: [u8; 288],
-    address: [u8; 192],
-    formats: [u8; 3],
-    capabilities: [u8; 3],
-    remembered: [u8; 3],
+    rows: [u8; 3],
+    nav: u8,
+    catalog: [u8; 8],
+    title: [u8; 768],
+    address: [u8; 512],
+    formats: [u8; 8],
+    capabilities: [u8; 8],
+    remembered: [u8; 8],
 }
 
 fn live(m: &Model, slot: u8) -> bool {
@@ -244,12 +252,33 @@ fn callback(m: &mut Model, event: u8, arg: u8) -> bool {
         m.capabilities[index as usize] = caps as u8;
         return true;
     }
-    let slot = arg % 8;
+    if event == BIND {
+        let mut i = 0usize;
+        while i < 3 {
+            let handle = core::next_byte();
+            if handle < 0 || handle > 8 { return false; }
+            m.rows[i] = handle as u8;
+            i += 1;
+        }
+        m.nav = arg;
+        return true;
+    }
+    if event == REVOKE && m.pending == 0 { return revoke(m, arg % 16, arg / 16); }
+    if event == INSTALL || event == BROWSE {
+        if m.active != LIBRARY || m.pending != 0 { return false; }
+        if event == INSTALL { view::manage(m, INSTALL, APPS); return true; }
+        if (arg != 1 && arg != 2) || (arg & m.nav) == 0 { return false; }
+        view::browse(arg);
+        return true;
+    }
+    let card = event == PACKAGE || event == REVIEW || event == RESTORE || event == FILES || event == REMOVE;
+    if card && (arg >= ROWS || m.active != LIBRARY || m.pending != 0) { return false; }
+    let slot = if card { m.rows[arg as usize] } else { arg % 8 };
+    if card && (slot >= APPS || m.catalog[slot as usize] < 2) { return false; }
     let flags = arg / 8;
-    if slot > TASKS { return false; }
-    if slot == TASKS && event != SELECT && event != CLOSE { return false; }
+    if !card && slot > TASKS { return false; }
+    if !card && slot == TASKS && event != SELECT && event != CLOSE { return false; }
     if m.pending != 0 { return consent(m, event, slot, flags); }
-    if event == REVOKE { return revoke(m, slot, flags); }
     if event == SUBMIT && live(m, slot) { return submit(m, slot, flags); }
     if event == REDEEM && slot != 0 && m.ticket == slot && m.running == 0 {
         let device = flags % 4;
@@ -265,17 +294,12 @@ fn callback(m: &mut Model, event: u8, arg: u8) -> bool {
         return true;
     }
     if event == FILES {
-        if slot >= APPS || m.active != LIBRARY || m.catalog[slot as usize] < 2 { return false; }
         view::files(slot, package_open(m, slot));
         return true;
     }
-    if event == PACKAGE || event == REVIEW || event == RESTORE {
-        if slot >= APPS || m.active != LIBRARY { return false; }
+    if card {
         let state = m.catalog[slot as usize];
-        if state == 0 { return false; }
-        if event == PACKAGE {
-            if state < 2 { return false; }
-        } else {
+        if event != PACKAGE {
             if package_open(m, slot) || (event == RESTORE && state != 3) { return false; }
             view::manage(m, event, slot);
             return true;
@@ -337,8 +361,8 @@ fn main() -> u8 {
     let mut m = Model {
         page: [0u8; 7], grant: [0u8; 7], active: 0,
         pending: 0, running: 0, owner: 0, detached: 0, stopping: false, outcome: 0,
-        ticket: 0, requested: 0, authorized: 0, device: 0, catalog: [0u8; 3], title: [0u8; 288],
-        address: [0u8; 192], formats: [0u8; 3], capabilities: [0u8; 3], remembered: [0u8; 3],
+        ticket: 0, requested: 0, authorized: 0, device: 0, rows: [8u8; 3], nav: 0, catalog: [0u8; 8], title: [0u8; 768],
+        address: [0u8; 512], formats: [0u8; 8], capabilities: [0u8; 8], remembered: [0u8; 8],
     };
     view::layout();
     view::draw(&m);

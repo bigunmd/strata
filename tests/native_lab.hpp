@@ -4,7 +4,7 @@ static gboolean lab_exercise(gpointer) {
     auto &lab = entries[1];
     switch (step) {
     case 0: {
-        g_assert(library && lab.library && !installed && !lab.installed);
+        g_assert(library && !installed && !lab.installed);
         string raw = read_file(setting("FIRST", 1)), key = read_file(setting("KEY", 1));
         auto app = verify(raw, key);
         g_assert(app.generation > 0 && app.modes.size() == 3 && app.capabilities == 3);
@@ -19,12 +19,12 @@ static gboolean lab_exercise(gpointer) {
         refuses([&] { verify(raw, key.substr(0, 32)); });
         refuses([&] { verify(read_file(first), key); });
         gtk_window_resize(GTK_WINDOW(window), 1240, 975);
-        choose(32, true);
+        choose(70, true);
         break;
     }
     case 1:
         g_assert(installed && installed->id == "square-lab");
-        choose(38, true);
+        choose(70, true);
         break;
     case 2:
         g_assert(lab.installed && lab.installed->id == "pressure-lab");

@@ -125,3 +125,9 @@
 #storage button:hover { background: var(--tint); color: var(--hover); }
 #storage button:disabled { color: var(--muted); opacity: 0.62; }
 #storage button:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
+#library #discard { color: var(--muted); background: transparent; min-width: 30px; min-height: 30px; padding: 2px; }
+#library #discard:hover { color: var(--danger); background: var(--danger-tint); }
+#library #discard:disabled { opacity: 0.45; }
+#library #paging button { padding: 4px 10px; min-height: 24px; font-size: var(--small); }
+#library #paging button:disabled { opacity: 0.48; }
+#library #install:disabled { background: var(--subtle); color: var(--muted); }

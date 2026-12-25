@@ -2,7 +2,8 @@
 struct Entry {
     std::unique_ptr<Library> library;
     std::shared_ptr<Package> installed;
-    string error;
+    string path;
+    unsigned pin = 0;
     bool current() const {
         if (!installed || !library) return false;
         try {
@@ -11,7 +12,7 @@ struct Entry {
         } catch (const std::exception &) { return false; }
     }
 };
-static Entry entries[3];
+static Entry entries[8];
 static Entry *signed_tab[6];
 struct Ticket {
     string nonce, input;
@@ -41,41 +42,22 @@ static void refresh(Byte index) {
     if (!dispatch(Sync, index * 4 + state)) g_error("Unexpected package change.");
 }
 
-static const char *setting(const char *name, Byte index) {
+static const char *setting(const char *name, unsigned index) {
     string key = "STRATA_NATIVE_" + string(name);
     if (index) key += "_" + std::to_string(index + 1);
     return g_getenv(key.c_str());
 }
 
-static void open_library() {
-    const char *location = g_getenv("STRATA_NATIVE_PROFILE");
-    string root = location ? location : string(g_get_user_data_dir()) + "/strata-native-v1";
-    for (Byte i = 0; i < G_N_ELEMENTS(entries); ++i) {
-        auto pub = setting("KEY", i);
-        if (!pub && i) continue;
-        auto &entry = entries[i];
-        try {
-            if (!pub) throw std::runtime_error("Configure a trusted publisher before installing.");
-            string profile = i ? root + "/entry-" + std::to_string(i + 1) : root;
-            entry.library = std::make_unique<Library>(profile, read_file(pub, 70000));
-            refresh(i);
-        } catch (const std::exception &e) {
-            entry.error = e.what();
-            entry.installed.reset();
-            entry.library.reset();
-            dispatch(Sync, i * 4 + 1);
-        }
-    }
-}
+#include "catalog.hpp"
 
-static string choose_package(Byte index) {
+static string choose_package(unsigned index, bool update) {
     auto *dialog = gtk_file_chooser_dialog_new("Choose a trusted package", GTK_WINDOW(window),
         GTK_FILE_CHOOSER_ACTION_OPEN, "Cancel", GTK_RESPONSE_CANCEL, "Review", GTK_RESPONSE_ACCEPT, nullptr);
     auto chooser = GTK_FILE_CHOOSER(dialog);
     auto *filter = gtk_file_filter_new();
     gtk_file_filter_add_pattern(filter, "*.strata");
     gtk_file_chooser_set_filter(chooser, filter);
-    if (auto *suggestion = setting(entries[index].installed ? "UPDATE" : "FIRST", index)) {
+    if (auto *suggestion = setting(update ? "UPDATE" : "FIRST", index)) {
         gchar *file = g_canonicalize_filename(suggestion, nullptr);
         gtk_file_chooser_set_filename(chooser, file);
         g_free(file);
@@ -90,10 +72,10 @@ static string choose_package(Byte index) {
     return path;
 }
 
-struct ReviewText { bool restore; Byte index; string action, detail, warning; };
+struct ReviewText { Byte kind; Byte index; string action, detail, warning; };
 static bool review(const Package &app, const ReviewText &text) {
     auto &action = text.action;
-    auto &installed = entries[text.index].installed;
+    auto installed = text.kind == Install ? nullptr : entries[text.index].installed;
     string heading = action + " " + app.caption() + "?";
     string access = app.capabilities == 3 ? "CPU + GPU" : app.capabilities == 2 ? "GPU" : "CPU";
     string signing = app.generation ? "Ed25519 + ML-DSA-65, generation " + std::to_string(app.generation) : "Ed25519";
@@ -114,20 +96,111 @@ static bool review(const Package &app, const ReviewText &text) {
     return accepted;
 }
 
+#include "files.hpp"
+
+static GtkWidget *delete_save;
+
+// An installation always starts with a verified candidate under an existing pin.
+// Reuse a retained save only through its original library and verified identity.
+static void install_file(const ReviewText &text) {
+    if (publishers.empty()) throw std::runtime_error("No trusted publisher configured.");
+    unsigned suggestion = publishers.begin()->first;
+    for (const auto &[pin,key] : publishers) {
+        if (std::none_of(catalog.begin(), catalog.end(), [pin](const Listing &i){return i.installed && i.pin == pin;})) {
+            suggestion = pin;
+            break;
+        }
+    }
+    auto path = choose_package(suggestion, false);
+    if (path.empty()) return;
+    string raw = read_file(path);
+    std::optional<Package> candidate;
+    unsigned pin = 0;
+    for (const auto &[source, key] : publishers) {
+        try { candidate = verify(raw, key); pin = source; break; }
+        catch (const std::exception &) { continue; }
+    }
+    if (!candidate) throw std::runtime_error("No configured publisher verified this package. Check the file and signing key.");
+    auto &app = *candidate;
+    auto found = std::find_if(catalog.begin(), catalog.end(), [&](const Listing &item){return item.id == app.id;});
+    if (found != catalog.end() && found->installed)
+        throw std::runtime_error("Already installed. Use the update arrow on its card.");
+    bool reinstall = found != catalog.end();
+    string folder = reinstall ? found->path : legacy_path(pin);
+    if (reinstall && publishers.at(found->pin) != publishers.at(pin))
+        throw std::runtime_error("This save belongs to a different publisher.");
+    if (!reinstall && std::any_of(catalog.begin(), catalog.end(), [&](auto &i){return i.path == folder;}))
+        folder = root + "/app-" + std::to_string(pin+1) + "-" + app.id;
+    auto prompt = text;
+    if (reinstall) prompt.detail = "Reuse this app's saved data. Native permissions will start off.";
+    if (!review(app, prompt)) return;
+    {
+        Entry *bound = nullptr;
+        for (auto &entry : entries) if (entry.path == folder) bound = &entry;
+        if (bound && in_use(*bound)) throw std::runtime_error("Close this app first.");
+        auto fresh = bound ? nullptr : std::make_unique<Library>(folder, publishers.at(pin));
+        Library &db = bound ? *bound->library : *fresh;
+        if (db.load()) throw std::runtime_error("Installation changed. Reopen the library.");
+        db.check_reinstall(app);
+        db.replace(app);
+        if (bound) refresh(Byte(bound-entries));
+    }
+    if (reinstall) found->installed = true;
+    else catalog.push_back({folder,app.id,pin,true});
+    size_t offset = 0;
+    for (const auto &item : catalog) {
+        if (item.id == app.id) break;
+        if (item.installed) ++offset;
+    }
+    render_page(offset/3);
+}
+
+static void remove_file(Entry &entry, const ReviewText &text) {
+    auto &app = *entry.installed;
+    auto &db = *entry.library;
+    size_t bytes = db.record(app, 1).value_or("").size();
+    bool backup = db.load(2).has_value();
+    string title = text.action + " " + app.caption() + "?";
+    review_dialog = gtk_message_dialog_new(GTK_WINDOW(window), GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION,
+                                            GTK_BUTTONS_CANCEL, "%s", title.c_str());
+    gtk_widget_set_name(review_dialog, "consent");
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(review_dialog), "%s", text.detail.c_str());
+    auto *area = gtk_message_dialog_get_message_area(GTK_MESSAGE_DIALOG(review_dialog));
+    string option = text.warning + " (" + std::to_string(bytes) + " B)";
+    delete_save = gtk_check_button_new_with_label(option.c_str());
+    gtk_box_pack_start(GTK_BOX(area), delete_save, FALSE, FALSE, 0);
+    gtk_widget_show(delete_save);
+    gtk_dialog_add_button(GTK_DIALOG(review_dialog), text.action.c_str(), GTK_RESPONSE_ACCEPT);
+    gtk_dialog_set_default_response(GTK_DIALOG(review_dialog), GTK_RESPONSE_CANCEL);
+    bool accepted = gtk_dialog_run(GTK_DIALOG(review_dialog)) == GTK_RESPONSE_ACCEPT;
+    bool erase = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(delete_save));
+    gtk_widget_destroy(review_dialog);
+    review_dialog = delete_save = nullptr;
+    if (!accepted) return;
+    if ((erase || backup) && !FilePanel::confirm(erase ? "Delete data and remove" : "Delete recovery copy and remove",
+           app.title + (erase ? "\nPermanently delete the current save and any recovery copy?" :
+                                 "\nPermanently delete the previous version and its save? The current save stays."))) return;
+    auto item = std::find_if(catalog.begin(), catalog.end(), [&](const auto &i){return i.path == entry.path;});
+    if (item == catalog.end() || in_use(entry)) throw std::runtime_error("App in use. Try again.");
+    db.remove(app, erase);
+    if (erase) catalog.erase(item);
+    else item->installed = false;
+    refresh(Byte(&entry-entries));
+    render_page(page_number);
+}
+
 static void manage(const ReviewText &text) {
-    auto &entry = entries[text.index];
-    auto &library = entry.library;
-    bool restore = text.restore;
     try {
-        if (!library) throw std::runtime_error(entry.error);
-        for (auto *open : signed_tab) if (open == &entry) throw std::runtime_error("Close all app tabs first.");
-        string path = restore ? "" : choose_package(text.index);
+        if (text.kind == Install) { install_file(text); return; }
+        auto &entry = entries[text.index];
+        auto &library = entry.library;
+        if (!entry.current() || in_use(entry)) throw std::runtime_error("Close all app tabs and check the installation.");
+        if (text.kind == Remove) { remove_file(entry, text); return; }
+        bool restore = text.kind == Restore;
+        string path = restore ? "" : choose_package(entry.pin, true);
         if (!restore && path.empty()) return;
         auto candidate = restore ? library->load(2) : std::optional<Package>(library->inspect(path));
         if (!candidate) throw std::runtime_error("Missing recovery copy.");
-        for (auto &other : entries)
-            if (&other != &entry && other.installed && other.installed->id == candidate->id)
-                throw std::runtime_error("That app ID is already installed.");
         if (review(*candidate, text)) {
             library->replace(*candidate, restore);
             refresh(text.index);

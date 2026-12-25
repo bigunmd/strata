@@ -5,6 +5,9 @@
 #include <json/json.h>
 #include <memory>
 #include <algorithm>
+#include <filesystem>
+#include <map>
+#include <regex>
 
 namespace desktop {
 // Mirror the wire values in desktop/src/main.rt. Button events are bound by Rattle.
@@ -12,7 +15,7 @@ enum Event : Byte {
     Start = 0, App = 1, Kit = 2, Select = 3, Close = 4, Next = 5, Back = 6, Submit = 7,
     Once = 8, Session = 9, Deny = 10, Finish = 12, Return = 13, Stop = 14, Quit = 15,
     CloseActive = 16, Failure = 17, Installed = 18, Review = 19, Restore = 20, Sync = 21,
-    Redeem = 22, Release = 23, Remember = 24, ShowTasks = 25, Files = 26
+    Redeem = 22, Release = 23, Remember = 24, ShowTasks = 25, Files = 26, Install = 27, Remove = 28, Browse = 29, Bind = 30
 };
 static Byte worker, pending;
 static GtkWidget *cpu_check, *gpu_check;
@@ -30,7 +33,6 @@ static void send(Byte id, const string &object) {
 }
 
 #include "bridge.hpp"
-#include "files.hpp"
 
 static void error(Byte id, const string &message) {
     if (signed_tab[id]) {
@@ -202,11 +204,12 @@ static void create(Byte id, Byte page) {
 
 static bool dispatch(Byte event, Byte slot) {
     Byte input[165] = {event, slot};
-    if (event == Installed && slot < G_N_ELEMENTS(entries) &&
-        entries[slot].installed && !entries[slot].current()) {
+    if (event == Installed && slot < cards.size() && cards[slot] < G_N_ELEMENTS(entries) &&
+        !entries[cards[slot]].current()) {
         message("The installed file could not be verified.");
         return false;
     }
+    if (event == Bind) std::copy(cards.begin(), cards.end(), input + 2);
     if (event == Sync && slot / 4 < G_N_ELEMENTS(entries) && entries[slot / 4].installed) {
         string caption = entries[slot / 4].installed->caption();
         memcpy(input + 2, caption.data(), caption.size());
@@ -217,17 +220,19 @@ static bool dispatch(Byte event, Byte slot) {
         input[164] = entries[slot / 4].library->access(app);
     }
     if (event && !g_output_stream_write_all(g_subprocess_get_stdin_pipe(controller),
-                                             input, event == Sync ? sizeof input : 2, nullptr, nullptr, nullptr))
+                                             input, event == Sync ? sizeof input : event == Bind ? 5 : 2, nullptr, nullptr, nullptr))
         g_error("The desktop controller stopped responding");
     Frame frame;
     std::optional<ReviewText> review_request;
     std::optional<FilePanel> files;
+    Byte browse = 0;
     bool accepted = true;
     string storage_error;
     for (Byte op = frame.next(); op != EndFrame; op = frame.next()) {
         if (op <= Caption || op == Indicator || (op >= IconAction && op <= TaskState)) { widget(op, frame); continue; }
         if (op == Reject) { accepted = false; continue; }
         Byte id = frame.next();
+        if (op == BrowsePage) { browse = id; continue; }
         if (op == FilesPanel) {
             if (id >= G_N_ELEMENTS(entries) || !entries[id].installed) g_error("Unknown app");
             files.emplace(id, frame);
@@ -245,7 +250,7 @@ static bool dispatch(Byte event, Byte slot) {
             continue;
         }
         if (op == Manage) {
-            review_request = ReviewText{id == Restore, frame.next(), frame.text(), frame.text(), frame.text()};
+            review_request = ReviewText{id, frame.next(), frame.text(), frame.text(), frame.text()};
             continue;
         }
         if (id >= G_N_ELEMENTS(pages) || (op != CreatePage && !pages[id])) g_error("Invalid view reference");
@@ -296,6 +301,7 @@ static bool dispatch(Byte event, Byte slot) {
     if (!storage_error.empty()) message(storage_error);
     if (review_request) manage(*review_request);
     if (files) files->open();
+    if (browse) render_page(browse == 1 ? page_number - 1 : page_number + 1);
     return accepted;
 }
 

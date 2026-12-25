@@ -77,7 +77,7 @@ static gboolean answer(gpointer accept) {
         if (GTK_IS_FILE_CHOOSER_DIALOG(p->data) && gtk_widget_get_visible(GTK_WIDGET(p->data))) {
             auto *path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(p->data));
             if (path) {
-                g_assert(string(path).ends_with(installed ? latest : first) ||
+                g_assert(string(path).ends_with(installed ? latest : first) || string(path) == setting("FIRST", 0) ||
                          (setting("FIRST", 1) && string(path).ends_with(setting("FIRST", 1))));
                 gtk_dialog_response(GTK_DIALOG(p->data), GTK_RESPONSE_ACCEPT);
             }
@@ -99,7 +99,7 @@ static gboolean sdk_exercise(gpointer) {
     switch (step) {
     case 0:
         package_checks();
-        choose(32, true);
+        choose(70, true);
         break;
     case 1:
         g_assert(installed && installed->version == "0.1.0");

@@ -35,6 +35,9 @@ public:
     Library &operator=(const Library &) = delete;
     std::optional<Package> load(int slot = 1);
     Package inspect(const string &path);
+    string retained_id();
+    void check_reinstall(const Package &app);
+    void remove(const Package &app, bool erase);
     void replace(const Package &candidate, bool restore = false);
     string folder(const Package &app);
     bool custom();

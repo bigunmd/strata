@@ -1,6 +1,6 @@
 //! Widget tree and later patches. Each frame ends in zero. Only this module
 //! chooses composition, labels, click targets, visibility and button states.
-use crate::{Model, APP, KIT, PACKAGE, APPS, REVIEW, RESTORE, SELECT, CLOSE, REVOKE, RETURN, STOP, FAILURE, LIMIT, TASKS, SHOW_TASKS, FILES};
+use crate::{Model, APP, KIT, PACKAGE, APPS, REVIEW, RESTORE, SELECT, CLOSE, REVOKE, RETURN, STOP, FAILURE, LIMIT, TASKS, SHOW_TASKS, FILES, INSTALL, REMOVE, BROWSE, ROWS};
 
 const OPEN_PACKAGE: u8 = 31;
 const REVIEW_BUTTON: u8 = 32;
@@ -136,7 +136,7 @@ fn permission(m: &Model, id: u8, scope: u8, device: u8) {
     if state == 0 { visible(id, false); return; }
     pair(26, id);
     byte(state);
-    if state == 3 || state == 5 { pair(REVOKE, 8 * device + scope); }
+    if state == 3 || state == 5 { pair(REVOKE, 16 * device + scope); }
     else { pair(0, 0); }
     if device == 1 { part(b"CPU: "); } else { part(b"GPU: "); }
     if state == 5 { text(b"remembered for this app until revoked or replaced. Revoke in all tabs."); }
@@ -216,6 +216,7 @@ fn packages(index: u8) {
     end();
     indicator(RIGHTS + 2 * index, 1);
     indicator(RIGHTS + 2 * index + 1, 2);
+    button(67 + index, REMOVE, index); text(b"action"); text(b"");
     button(FOLDER + index, FILES, index); text(b"action"); text(b"");
     pair(28, FOLDER + index); byte(3); text(b"Storage and files");
     button(RESTORE_BUTTON + offset, RESTORE, index); text(b"action"); text(b"Restore");
@@ -226,8 +227,8 @@ fn packages(index: u8) {
 
 // The verified caption has a printable ASCII name and a final version word.
 #[unconfined]
-fn identity(m: &Model, index: u8) {
-    let start = (index as usize) * 96;
+fn identity(m: &Model, index: u8, handle: u8) {
+    let start = (handle as usize) * 96;
     let mut split = start;
     let mut i = start;
     while i < start + 96 && m.title[i] != 0 {
@@ -260,31 +261,25 @@ fn identity(m: &Model, index: u8) {
 #[unconfined]
 fn package_state(m: &Model, room: bool, index: u8) {
     let offset = index * 6;
-    let state = m.catalog[index as usize];
-    visible(36 + offset, state != 0);
-    if state == 0 { return; }
-    let installed = state >= 2;
-    let busy = crate::package_open(m, index);
-    visible(OPEN_PACKAGE + offset, installed);
-    visible(FOLDER + index, installed);
+    let handle = m.rows[index as usize];
+    visible(36 + offset, handle < APPS);
+    if handle >= APPS { return; }
+    let busy = crate::package_open(m, handle);
     enabled(OPEN_PACKAGE + offset, room);
     enabled(REVIEW_BUTTON + offset, !busy);
     enabled(RESTORE_BUTTON + offset, !busy);
-    visible(RESTORE_BUTTON + offset, state == 3);
-    if installed {
-        identity(m, index);
-        shield(m, VERIFIED + offset, index);
-        pair(28, REVIEW_BUTTON + offset); byte(1);
-        if busy { text(b"Close the app tabs to update"); } else { text(b"Update from a signed file"); }
-        pair(28, RESTORE_BUTTON + offset); byte(2);
-        if busy { text(b"Close the app tabs to restore"); } else { text(b"Restore the previous version and save"); }
-    } else {
-        pair(13, 49 + index); text(b""); byte(index + 1);
-        pair(13, PACKAGE_TITLE + offset); text(b"Install a signed app"); byte(0);
-        visible(VERIFIED + offset, false);
-    }
-    permission(m, RIGHTS + 2 * index, index, 1);
-    permission(m, RIGHTS + 2 * index + 1, index, 2);
+    enabled(67 + index, !busy);
+    visible(RESTORE_BUTTON + offset, m.catalog[handle as usize] == 3);
+    identity(m, index, handle);
+    shield(m, VERIFIED + offset, handle);
+    pair(28, REVIEW_BUTTON + offset); byte(1);
+    if busy { text(b"Close the app tabs to update"); } else { text(b"Update from a signed file"); }
+    pair(28, RESTORE_BUTTON + offset); byte(2);
+    if busy { text(b"Close the app tabs to restore"); } else { text(b"Restore the previous version and save"); }
+    pair(28, 67 + index); byte(4);
+    if busy { text(b"Close the app tabs to remove"); } else { text(b"Remove app"); }
+    permission(m, RIGHTS + 2 * index, handle, 1);
+    permission(m, RIGHTS + 2 * index + 1, handle, 2);
 }
 
 #[unconfined]
@@ -294,11 +289,21 @@ pub fn layout() {
     byte(11);
     column(16, true); text(b"library");
     column(10, false); text(b"catalog");
-    label(0, false); text(b"headline"); text(b"App library");
+    row(0, 12, false); text(b"library-header");
+    label(0, true); text(b"headline"); text(b"App library");
+    button(70, INSTALL, 0); text(b"install"); text(b"Install app...");
+    end();
+    label(75, false); text(b"hint"); text(b"Some apps are unavailable. Check the publisher keys and profile before installing.");
     label(INFO, false); text(b"hint"); text(b"Tab limit reached. Close a tab to open another app.");
-    label(0, false); text(b"section"); text(b"SIGNED APPS");
+    row(0, 6, false); text(b"paging");
+    label(0, true); text(b"section"); text(b"SIGNED APPS");
+    label(71, false); text(b"hint"); text(b"");
+    button(72, BROWSE, 1); text(b"action"); text(b"Previous");
+    button(73, BROWSE, 2); text(b"action"); text(b"Next");
+    end();
+    label(74, false); text(b"hint"); text(b"No signed apps yet. Choose a package from a trusted publisher.");
     let mut index = 0u8;
-    while index < APPS { packages(index); index += 1; }
+    while index < ROWS { packages(index); index += 1; }
     label(0, false); text(b"section"); text(b"BUNDLED APPS");
     card(APP);
     card(KIT);
@@ -384,7 +389,13 @@ pub fn draw(m: &Model) {
     task(m);
     let room = crate::free_slot(m) != 0;
     let mut index = 0u8;
-    while index < APPS { package_state(m, room, index); index += 1; }
+    while index < ROWS { package_state(m, room, index); index += 1; }
+    visible(74, m.rows[0] == APPS);
+    visible(71, m.nav != 0);
+    visible(72, m.nav != 0);
+    visible(73, m.nav != 0);
+    enabled(72, (m.nav & 1) != 0);
+    enabled(73, (m.nav & 2) != 0);
     enabled(OPEN_APP, room);
     enabled(OPEN_KIT, room);
     visible(INFO, !room);
@@ -454,10 +465,15 @@ pub fn issue(slot: u8, mask: u8) { pair(23, slot); byte(mask); }
 pub fn manage(m: &Model, action: u8, index: u8) {
     pair(24, action);
     byte(index);
-    if action == RESTORE {
+    if action == REMOVE {
+        text(b"Remove");
+        text(b"The package, cache, recovery copy and permissions will be removed. Your current save stays available for reinstall by the same publisher.");
+        text(b"Also delete saved data");
+        return;
+    } else if action == RESTORE {
         text(b"Restore");
         text(b"Switch the app and its save together. The current copy becomes the recovery copy.");
-    } else if m.catalog[index as usize] >= 2 {
+    } else if action == REVIEW {
         text(b"Update");
         text(b"Keep the save and start with an empty cache. The current version replaces any previous recovery copy.");
     } else {
@@ -469,3 +485,7 @@ pub fn manage(m: &Model, action: u8, index: u8) {
 
 #[unconfined]
 pub fn reject() { pair(22, 0); }
+
+
+#[unconfined]
+pub fn browse(direction: u8) { pair(33, direction); }

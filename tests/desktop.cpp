@@ -290,6 +290,7 @@ static void check_stop() {
 #include "native_library.hpp"
 #include "native_files.hpp"
 #include "native_lab.hpp"
+#include "native_catalog.hpp"
 
 int main(int argc, char **argv) {
     if (argc == 2 && string(argv[1]) == "--reopen") {
@@ -336,6 +337,7 @@ int main(int argc, char **argv) {
         gtk_main();
         return shutdown_controller();
     }
+    bool many = argc == 2 && string(argv[1]) == "--catalog";
     bool lab = argc == 2 && string(argv[1]) == "--lab";
     g_unsetenv("STRATA_NATIVE_KEY_3");
     if (!lab) g_unsetenv("STRATA_NATIVE_KEY_2");
@@ -346,13 +348,28 @@ int main(int argc, char **argv) {
     g_setenv("STRATA_NATIVE_KEY", "build/ui/demo.pub", TRUE);
     g_setenv("STRATA_NATIVE_FIRST", first.c_str(), TRUE);
     g_setenv("STRATA_NATIVE_UPDATE", latest.c_str(), TRUE);
+    if (many) seed_catalog(root);
     gtk_init(&argc, &argv);
     start();
     bool sdk = argc == 2 && string(argv[1]) == "--package";
-    g_timeout_add(330, lab ? lab_exercise : sdk ? sdk_exercise : exercise, nullptr);
+    g_timeout_add(330, many ? exercise_catalog : lab ? lab_exercise : sdk ? sdk_exercise : exercise, nullptr);
     gtk_main();
-    g_assert(!worker && (lab || sdk || closing));
+    g_assert(!worker && (many || lab || sdk || closing));
     int status = shutdown_controller();
+    if (many) {
+        for (auto &entry : entries) entry = {};
+        for (const auto &item : catalog) {
+            g_assert(item.path == root || item.path.starts_with(string(root) + "/app-1-"));
+            g_assert(!unlink((item.path + "/native.sqlite").c_str()));
+            if (item.path != root) g_assert(!rmdir(item.path.c_str()));
+        }
+        g_assert(!unlink((string(root) + "/selected.strata").c_str()));
+        g_assert(!unlink((string(root) + "/publisher.pub").c_str()));
+        g_assert(!rmdir(root));
+        g_free(root);
+        g_print("OK: nine signed apps, five live owners, paging, remove, cancel, reinstall and erase\n");
+        return status;
+    }
     std::vector<string> test_stores;
     for (auto &entry : entries) if (entry.library && entry.installed)
         test_stores.push_back(entry.library->folder(*entry.installed));

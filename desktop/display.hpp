@@ -16,10 +16,10 @@ enum Operation : Byte {
     Stack = 11, Active = 12, Caption = 13, ShowPage = 14, Prompt = 15,
     CreatePage = 16, DestroyPage = 17, Launch = 18, CancelJob = 19,
     Deliver = 20, ShowError = 21, Reject = 22, Issue = 23, Manage = 24, Permissions = 25,
-    Indicator = 26, Persist = 27, IconAction = 28, Menu = 29, Table = 30, TaskState = 31, FilesPanel = 32
+    Indicator = 26, Persist = 27, IconAction = 28, Menu = 29, Table = 30, TaskState = 31, FilesPanel = 32, BrowsePage = 33
 };
 static GSubprocess *controller;
-static GtkWidget *window, *stack, *prompt, *pages[7], *widgets[67];
+static GtkWidget *window, *stack, *prompt, *pages[7], *widgets[76];
 static std::vector<GtkWidget *> parents;
 static bool dispatch(Byte event, Byte slot);
 
@@ -59,8 +59,11 @@ static void append(GtkWidget *child, bool grow = false) {
     if (parents.empty()) g_error("Missing parent");
     GtkWidget *parent = parents.back();
     if (parent == stack) {
-        pages[0] = child;
-        gtk_stack_add_named(GTK_STACK(stack), child, "home");
+        auto *scroll = gtk_scrolled_window_new(nullptr, nullptr);
+        gtk_container_add(GTK_CONTAINER(scroll), child);
+        gtk_widget_show(scroll);
+        pages[0] = scroll;
+        gtk_stack_add_named(GTK_STACK(stack), scroll, "home");
     } else {
         gtk_box_pack_start(GTK_BOX(parent), child, grow, grow, 0);
     }
@@ -128,9 +131,10 @@ static void status_icon(GtkWidget *w, Byte op, Frame &frame) {
         gtk_popover_popdown(GTK_POPOVER(open));
     GtkWidget *image;
     if (op == IconAction) {
-        gtk_widget_set_name(w, "icon-action");
+        gtk_widget_set_name(w, state == 4 ? "discard" : "icon-action");
         gtk_button_set_label(GTK_BUTTON(w), nullptr);
-        image = gtk_image_new_from_icon_name(state == 1 ? "view-refresh-symbolic" : state == 2 ? "edit-undo-symbolic" : "folder-symbolic",
+        image = gtk_image_new_from_icon_name(state == 1 ? "view-refresh-symbolic" : state == 2 ? "edit-undo-symbolic" :
+                                             state == 3 ? "folder-symbolic" : "user-trash-symbolic",
                                              GTK_ICON_SIZE_MENU);
     } else if (state == 1) {
         gtk_widget_set_name(w, "shield");
