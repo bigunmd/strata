@@ -1,4 +1,4 @@
-// Native file and library adapters for one trusted SDK v1 installation per profile.
+// Native file and library adapters for a pinned publisher and its installed application.
 #include "packages.hpp"
 #include "runner.hpp"
 #include <openssl/evp.h>
@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <memory>
 #include <regex>
+#include <sstream>
 #include <set>
 #include <map>
 
@@ -68,57 +69,112 @@ static std::map<string, string> unpack(const string &body) {
 
 static bool utf8(const string &s) { return g_utf8_validate(s.data(), s.size(), nullptr); }
 
-Package verify(const string &raw, const string &key) {
-    const string magic("STRATA\0\1", 8);
-    require(raw.size() > 72 && raw.size() <= (32 << 20) && raw.starts_with(magic) && key.size() == 32,
-            "This preview requires a v1 Ed25519 package and a pinned public key.");
+// OpenSSL performs both one-shot signature checks. Never retry a dual key as v1.
+static void check_signature(const char *algorithm, const string &key, const string &signature,
+                            const string &message) {
     auto bytes = [](const string &s) { return reinterpret_cast<const unsigned char *>(s.data()); };
     std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> pub(
-        EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, bytes(key), key.size()), EVP_PKEY_free);
+        EVP_PKEY_new_raw_public_key_ex(nullptr, algorithm, nullptr, bytes(key), key.size()), EVP_PKEY_free);
     std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-    string body = raw.substr(72), message = magic + body;
-    require(pub && ctx && EVP_DigestVerifyInit(ctx.get(), nullptr, nullptr, nullptr, pub.get()) == 1 &&
-            EVP_DigestVerify(ctx.get(), bytes(raw) + 8, 64, bytes(message), message.size()) == 1,
-            "Signature mismatch. Check the file and trusted publisher.");
-    Package p;
-    auto *digest = g_compute_checksum_for_data(G_CHECKSUM_SHA256, bytes(key), key.size());
+    require(pub && ctx && EVP_DigestVerifyInit_ex(ctx.get(), nullptr, nullptr, nullptr, nullptr, pub.get(), nullptr) == 1 &&
+            EVP_DigestVerify(ctx.get(), bytes(signature), signature.size(), bytes(message), message.size()) == 1,
+            "Signature mismatch or unsupported algorithm.");
+}
+
+static void check_both(const string &key, const string &signature, const string &message) {
+    check_signature("ED25519", key.substr(0, 32), signature.substr(0, 64), message);
+    check_signature("ML-DSA-65", key.substr(32), signature.substr(64), message);
+}
+
+static string envelope(const string &raw, const string &key, Package &p) {
+    constexpr size_t pair_size = 32 + 1952, signatures = 64 + 3309;
+    require(raw.size() > 72 && raw.size() <= (32 << 20), "Invalid signed package length.");
+    string authority, body;
+    if (key.size() == 32) {
+        require(raw.starts_with(string("STRATA\0\1", 8)), "Expected a v1 package.");
+        authority = key;
+        body = raw.substr(72);
+        check_signature("ED25519", key, raw.substr(8, 64), raw.substr(0, 8) + body);
+    } else {
+        require(key.size() >= pair_size + 9 && raw.starts_with(string("STRATA\0\2", 8)),
+                "Expected a dual-signed package and pinned release certificate.");
+        authority = key.substr(0, pair_size);
+        string cert = key.substr(pair_size);
+        p.generation = static_cast<unsigned char>(cert[8]);
+        size_t length = 9 + p.generation * pair_size, end = 8 + cert.size();
+        require(cert.starts_with("STRKEYS2") && p.generation >= 1 && p.generation <= 32 &&
+                cert.size() == length + signatures && raw.size() > end + signatures &&
+                raw.compare(8, cert.size(), cert) == 0, "Release certificate must match the approved generation.");
+        check_both(authority, cert.substr(length), cert.substr(0, length));
+        std::set<string> classical{authority.substr(0, 32)}, post_quantum{authority.substr(32)};
+        string release;
+        for (size_t i = 9; i < length; i += pair_size) {
+            release = cert.substr(i, pair_size);
+            require(classical.insert(release.substr(0, 32)).second &&
+                    post_quantum.insert(release.substr(32)).second, "Duplicate release key.");
+        }
+        body = raw.substr(end + signatures);
+        check_both(release, raw.substr(end, signatures), raw.substr(0, end) + body);
+    }
+    auto *digest = g_compute_checksum_for_data(G_CHECKSUM_SHA256,
+        reinterpret_cast<const unsigned char *>(authority.data()), authority.size());
     p.publisher = digest;
     g_free(digest);
+    return body;
+}
+
+Package verify(const string &raw, const string &key) {
+    Package p;
+    string body = envelope(raw, key, p);
     auto files = unpack(body);
     require(files.contains("app.toml") && files.contains("index.html") && files.at("app.toml").size() <= 65536,
             "Missing app manifest or page.");
     auto m = toml::parse(files.at("app.toml"));
     auto modes = m["modes"].as_table();
     auto resources = m["resources"].as_array();
-    require(m["protocol"].value_exact<int64_t>() == 2 && m["sdk"].value_exact<int64_t>() == 1 &&
-            m["actions"].value_exact<int64_t>() == 1 && resources && modes && modes->size() == 1 &&
-            m.size() == 8 + size_t(m.contains("updates")) &&
-            (!m.contains("updates") || m["updates"].is_string()),
-            "Expected SDK v1 with one CPU mode and no save schema.");
+    require(m["protocol"].value_exact<int64_t>() == 2 &&
+            (!m.contains("sdk") || m["sdk"].value_exact<int64_t>() == 1) &&
+            m["actions"].value_exact<int64_t>() == 1 && resources && modes && !modes->empty() &&
+            modes->size() <= 8 && m.size() == 7 + size_t(m.contains("sdk")) +
+                size_t(m.contains("updates")) + size_t(m.contains("save")) &&
+            (!m.contains("updates") || m["updates"].is_string()), "Expected protocol 2 with native actions.");
+    if (m.contains("save")) {
+        require(m["save"].is_table(), "Invalid save schema.");
+        std::ostringstream schema;
+        schema << *m["save"].as_table();
+        p.schema = schema.str();
+    }
     p.id = m["id"].value_or("");
     p.title = m["title"].value_or("");
     p.version = m["version"].value_or("");
-    p.mode = modes->begin()->first.str();
     const std::regex name("[a-z][a-z0-9-]{0,62}");
     std::smatch parts;
-    require(std::regex_match(p.id, name) && p.id != "library" && std::regex_match(p.mode, name) &&
+    require(std::regex_match(p.id, name) && p.id != "library" &&
             std::regex_match(p.title, std::regex("[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}")) &&
             std::regex_match(p.version, parts, std::regex(R"((\d{1,6})\.(\d{1,6})\.(\d{1,6}))")),
             "Invalid app identity or version.");
     for (int i = 0; i < 3; ++i) p.numbers[i] = std::stoul(parts[i + 1]);
-    auto mode = (*modes)[p.mode];
-    auto variants = mode["variants"].as_table();
-    string binary = mode["variants"]["linux-x86_64"].value_or("");
-    require(mode.is_table() && mode.as_table()->size() == 2 + size_t(bool(mode["label"])) &&
-            (!mode["label"] || mode["label"].is_string()) && mode["requires"].value<string>() == "cpu" &&
-            variants && variants->size() == 1 &&
-            std::regex_match(binary, std::regex("[a-z0-9][a-z0-9_-]{0,80}")), "Expected one Linux x86-64 CPU module.");
-    string module_name = "bin/linux-x86_64/" + binary;
-    require(files.contains(module_name), "Missing native module.");
-    p.executable = files.at(module_name);
-    const auto &elf = p.executable;
-    require(elf.size() >= 64 && elf.starts_with("\177ELF\2\1") && (elf[16] == 2 || elf[16] == 3) &&
-            !elf[17] && elf[18] == 62 && !elf[19], "Expected an x86-64 executable.");
+    std::set<string> programs;
+    for (auto &[key_name, spec] : *modes) {
+        string mode_name(key_name.str());
+        auto mode = toml::node_view(spec);
+        auto variants = mode["variants"].as_table();
+        string binary = mode["variants"]["linux-x86_64"].value_or("");
+        string access = mode["requires"].value_or("");
+        require(std::regex_match(mode_name, name) && mode.is_table() &&
+                mode.as_table()->size() == 2 + size_t(bool(mode["label"])) &&
+                (!mode["label"] || mode["label"].is_string()) && (access == "cpu" || access == "gpu") &&
+                variants && variants->size() == 1 &&
+                std::regex_match(binary, std::regex("[a-z0-9][a-z0-9_-]{0,80}")), "Invalid CPU or GPU mode.");
+        string path = "bin/linux-x86_64/" + binary;
+        require(files.contains(path) && programs.insert(path).second, "Missing or repeated native module.");
+        const auto &elf = files.at(path);
+        require(elf.size() >= 64 && elf.starts_with("\177ELF\2\1") && (elf[16] == 2 || elf[16] == 3) &&
+                !elf[17] && elf[18] == 62 && !elf[19], "Expected an x86-64 executable.");
+        unsigned char mask = access == "cpu" ? 1 : 2;
+        p.modes.emplace(mode_name, Module{elf, mask});
+        p.capabilities |= mask;
+    }
     std::set<string> declared;
     for (auto &item : *resources) {
         string file = item.value_or("");
@@ -126,7 +182,7 @@ Package verify(const string &raw, const string &key) {
                 declared.insert(file).second && files.contains(file) && utf8(files.at(file)), "Invalid resource.");
     }
     const auto &html = files.at("index.html");
-    require(files.size() == 3 + declared.size() && !html.empty() && utf8(html), "Unexpected files or encoding.");
+    require(files.size() == 2 + programs.size() + declared.size() && !html.empty() && utf8(html), "Unexpected files or encoding.");
     std::regex include(R"(<!-- include ([a-z0-9_-]+\.(css|js)) -->)");
     std::set<string> used;
     size_t cursor = 0;
@@ -144,6 +200,7 @@ Package verify(const string &raw, const string &key) {
 }
 
 void newer(const Package &before, const Package &after) {
+    require(before.schema == after.schema, "Save schema changed. Use the full browser for migration.");
     string data{5, char(before.id == after.id), char(before.publisher == after.publisher)};
     for (int i = 0; i < 3; ++i)
         for (auto n : {before.numbers[i], after.numbers[i]})
@@ -182,9 +239,9 @@ void Library::exec(const char *sql) {
 
 Library::Library(const string &root, string public_key) : key(std::move(public_key)) {
     struct stat st{};
-    require(key.size() == 32 && !g_mkdir_with_parents(root.c_str(), 0700) &&
+    require(!key.empty() && !g_mkdir_with_parents(root.c_str(), 0700) &&
             !lstat(root.c_str(), &st) && S_ISDIR(st.st_mode) && st.st_uid == getuid() && !(st.st_mode & 077),
-            "Choose a private profile and a 32-byte publisher key.");
+            "Choose a private profile and a pinned publisher key.");
     try {
         int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOFOLLOW;
         require(sqlite3_open_v2((root + "/native.sqlite").c_str(), &db, flags, nullptr) == SQLITE_OK,

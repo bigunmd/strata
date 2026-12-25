@@ -4,6 +4,7 @@
 #include "runner.hpp"
 #include <json/json.h>
 #include <memory>
+#include <algorithm>
 
 namespace desktop {
 // Mirror the wire values in desktop/src/main.rt. Button events are bound by Rattle.
@@ -14,6 +15,9 @@ enum Event : Byte {
     Redeem = 22, Release = 23
 };
 static Byte worker, pending;
+static GtkWidget *cpu_check, *gpu_check;
+static unsigned job_id;
+static Byte displayed_grants[6];
 static bool closing;
 static std::atomic_bool cancelled;
 static string request;
@@ -29,7 +33,8 @@ static void send(Byte id, const string &object) {
 
 static void error(Byte id, const string &message) {
     if (signed_tab[id]) {
-        sdk_error(id, message);
+        if (message == "Calculation stopped.") stopped(id);
+        else sdk_error(id, message);
         return;
     }
     // All errors are fixed strings from the trusted desktop, never page text.
@@ -48,39 +53,80 @@ static void done(GObject *, GAsyncResult *response, gpointer) {
     if (closing) gtk_widget_destroy(window);
 }
 
-static void run(Byte id) {
+// Dispatch ordered preview events on GTK before the lower-priority completion.
+// A cancelled or superseded job can never update the next instance of a tab.
+struct EventData { unsigned job; string line; };
+
+static gboolean report(gpointer data) {
+    std::unique_ptr<EventData> event(static_cast<EventData *>(data));
+    if (!worker || event->job != job_id || cancelled || closing) return G_SOURCE_REMOVE;
+    Json::CharReaderBuilder builder;
+    builder["stackLimit"] = 12;
+    std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
+    Json::Value response, value;
+    string error;
+    const auto &line = event->line;
+    if (reader->parse(line.data(), line.data() + line.size(), &value, &error) && value.isObject()) {
+        response["event"] = value;
+        reply(worker, response);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static void run(Byte id, Byte device) {
     if (worker || request.empty()) g_error("Unexpected launch");
     worker = id;
     cancelled = false;
     GTask *task = g_task_new(nullptr, nullptr, done, nullptr);
-    struct Job { string input; std::shared_ptr<Package> app; };
-    g_task_set_task_data(task, new Job{request, signed_tab[id] ? installed : nullptr},
+    struct Job { string input, mode; std::shared_ptr<Package> app; Byte device; unsigned serial; };
+    auto *app = signed_tab[id];
+    g_task_set_task_data(task, new Job{request, app ? selected : "", app ? app->installed : nullptr, device, ++job_id},
                          +[](gpointer p) { delete static_cast<Job *>(p); });
     request.clear();
     g_task_run_in_thread(task, +[](GTask *t, gpointer, gpointer data, GCancellable *) {
         auto &job = *static_cast<Job *>(data);
-        g_task_return_pointer(t, new Result(calculate(job.input, cancelled, job.app.get())), nullptr);
+        auto progress = [serial = job.serial](string line) {
+            g_idle_add_full(G_PRIORITY_HIGH, report, new EventData{serial, std::move(line)}, nullptr);
+        };
+        auto output = calculate(job.input, cancelled, job.app.get(), job.mode, job.device, progress);
+        g_task_return_pointer(t, new Result(std::move(output)), nullptr);
     });
     g_object_unref(task);
 }
 
 static void decision(GtkDialog *dialog, gint response, gpointer) {
+    Byte mask = 0;
+    if (response == Once || response == Session) {
+        if (cpu_check && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(cpu_check))) mask |= 1;
+        if (gpu_check && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(gpu_check))) mask |= 2;
+    }
+    cpu_check = gpu_check = nullptr;
     gtk_widget_destroy(GTK_WIDGET(dialog));
     prompt = nullptr;
     Byte id = pending;
     pending = 0;
-    if (!dispatch(response == Once || response == Session ? Byte(response) : Byte(Deny), id))
+    if (!dispatch(response == Once || response == Session ? Byte(response) : Byte(Deny), id + 8 * mask))
         g_error("Unexpected dialog response");
     request.clear();
 }
 
 static void ask(Byte id, Frame &frame) {
     pending = id;
+    Byte missing = frame.next();
     prompt = gtk_message_dialog_new(GTK_WINDOW(window),
         GtkDialogFlags(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT), GTK_MESSAGE_QUESTION,
         GTK_BUTTONS_NONE, "%s", frame.text().c_str());
     gtk_widget_set_name(prompt, "consent");
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(prompt), "%s", frame.text().c_str());
+    auto *box = gtk_message_dialog_get_message_area(GTK_MESSAGE_DIALOG(prompt));
+    auto option = [&](const char *label, bool active) {
+        auto *item = gtk_check_button_new_with_label(label);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(item), active);
+        gtk_box_pack_start(GTK_BOX(box), item, false, false, 0);
+        return item;
+    };
+    if (missing & 1) cpu_check = option("Native CPU", true);
+    if (missing & 2) gpu_check = option("Native GPU", missing == 2);
     gtk_dialog_add_button(GTK_DIALOG(prompt), frame.text().c_str(), GTK_RESPONSE_CANCEL);
     auto *once = gtk_dialog_add_button(GTK_DIALOG(prompt), frame.text().c_str(), Once);
     gtk_widget_set_name(once, "install");
@@ -107,7 +153,7 @@ static void submit(WebKitUserContentManager *sender, WebKitJavascriptResult *mes
     bool valid = size && size <= 1024 && !memchr(text, 0, size);
     if (valid) request.assign(text, size);
     g_bytes_unref(bytes);
-    if (!valid || !dispatch(Submit, id)) error(id, "Invalid or inactive request.");
+    if (!valid || !dispatch(Submit, id + 8)) error(id, "Invalid or inactive request.");
     if (!pending) request.clear();
 }
 
@@ -123,21 +169,21 @@ static gboolean policy(WebKitWebView *, WebKitPolicyDecision *decision, WebKitPo
 }
 
 static void create(Byte id, Byte page) {
-    if (!id || pages[id] || (page != App && page != Kit && page != Installed)) g_error("Invalid page binding");
+    if (!id || pages[id] || (page != App && page != Kit && (page < Installed || page >= Installed + G_N_ELEMENTS(entries)))) g_error("Invalid page binding");
     const char *file = page == App ? "examples/pore-volume/index.html" : "build/ui/index.html";
     gchar *html = nullptr;
-    signed_tab[id] = page == Installed;
+    signed_tab[id] = page >= Installed ? &entries[page - Installed] : nullptr;
     if (signed_tab[id]) {
         // Local SDK pages may only use embedded scripts, styles and images.
         html = g_strconcat("<!doctype html><meta charset=utf-8><meta http-equiv=\"Content-Security-Policy\" "
                            "content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-                           "img-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'\">",
-                           installed->html.c_str(), nullptr);
+                           "img-src data:; worker-src blob:; base-uri 'none'; form-action 'none'; frame-src 'none'\">",
+                           signed_tab[id]->installed->html.c_str(), nullptr);
     }
     else if (!g_file_get_contents(file, &html, nullptr, nullptr)) g_error("Missing %s", file);
     auto *view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW, "is-ephemeral", TRUE, nullptr));
     g_signal_connect(view, "decide-policy", G_CALLBACK(policy), nullptr);
-    if (page == App || page == Installed) {
+    if (page == App || signed_tab[id]) {
         auto manager = webkit_web_view_get_user_content_manager(view);
         g_signal_connect(manager, "script-message-received::strata", G_CALLBACK(submit), GUINT_TO_POINTER(id));
         if (!webkit_user_content_manager_register_script_message_handler(manager, "strata"))
@@ -151,14 +197,19 @@ static void create(Byte id, Byte page) {
 }
 
 static bool dispatch(Byte event, Byte slot) {
-    Byte input[98] = {event, slot};
-    if (event == Installed && installed && !current()) {
+    Byte input[164] = {event, slot};
+    if (event == Installed && slot < G_N_ELEMENTS(entries) &&
+        entries[slot].installed && !entries[slot].current()) {
         message("The installed file could not be verified.");
         return false;
     }
-    if (event == Sync && installed) {
-        string caption = installed->caption();
+    if (event == Sync && slot / 4 < G_N_ELEMENTS(entries) && entries[slot / 4].installed) {
+        string caption = entries[slot / 4].installed->caption();
         memcpy(input + 2, caption.data(), caption.size());
+        const auto &app = *entries[slot / 4].installed;
+        memcpy(input + 98, app.id.data(), app.id.size());
+        input[162] = app.generation ? 2 : 1;
+        input[163] = app.capabilities;
     }
     if (event && !g_output_stream_write_all(g_subprocess_get_stdin_pipe(controller),
                                              input, event == Sync ? sizeof input : 2, nullptr, nullptr, nullptr))
@@ -171,7 +222,7 @@ static bool dispatch(Byte event, Byte slot) {
         if (op == Reject) { accepted = false; continue; }
         Byte id = frame.next();
         if (op == Manage) {
-            review_request = ReviewText{id == Restore, frame.text(), frame.text(), frame.text()};
+            review_request = ReviewText{id == Restore, frame.next(), frame.text(), frame.text(), frame.text()};
             continue;
         }
         if (id >= G_N_ELEMENTS(pages) || (op != CreatePage && !pages[id])) g_error("Invalid view reference");
@@ -182,13 +233,25 @@ static bool dispatch(Byte event, Byte slot) {
         case DestroyPage: {
             auto *old = pages[id];
             pages[id] = nullptr;
-            signed_tab[id] = false;
+            signed_tab[id] = nullptr;
+            displayed_grants[id] = 0;
             tickets[id] = {};
             gtk_widget_destroy(old);
             break;
         }
-        case Issue: issue(id); break;
-        case Launch: run(id); break;
+        case Permissions: {
+            Byte mask = frame.next();
+            if (mask != displayed_grants[id]) {
+                displayed_grants[id] = mask;
+                Json::Value info;
+                info["permissions"]["cpu"] = bool(mask & 1);
+                info["permissions"]["gpu"] = bool(mask & 2);
+                reply(id, info);
+            }
+            break;
+        }
+        case Issue: issue(id, frame.next()); break;
+        case Launch: run(id, frame.next()); break;
         case CancelJob:
             if (id != worker) g_error("Unexpected stop request");
             cancelled = true;

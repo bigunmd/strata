@@ -13,7 +13,7 @@ all: runtime pore-volume ui
 setup: python-env setup-native
 
 .PHONY: setup-native
-setup-native: .toolchain/native/ready
+setup-native: .toolchain/native/ready .toolchain/openssl-3.5.10/libcrypto.a
 	bash scripts/seccomp-headers.sh
 	bash scripts/setup.sh
 
@@ -136,14 +136,18 @@ $(BIN)/strata-desktop: $(wildcard desktop/src/*.rt) $(COMMON)
 .toolchain/native/ready: scripts/native-deps.sh
 	bash $<
 
+CRYPTO = .toolchain/openssl-3.5.10
+$(CRYPTO)/libcrypto.a: scripts/native-crypto.sh
+	bash $< > .toolchain/crypto.log 2>&1 || { tail -10 .toolchain/crypto.log; exit 1; }
+
 NATIVE_LIB = .toolchain/native/usr/lib/x86_64-linux-gnu
 NATIVE_DEPS = desktop/gtk.cpp desktop/display.hpp desktop/runner.hpp desktop/packages.hpp desktop/bridge.hpp $(BIN)/packages.o
-$(BIN)/packages.o: desktop/packages.cpp desktop/packages.hpp desktop/runner.hpp .toolchain/native/ready
+$(BIN)/packages.o: desktop/packages.cpp desktop/packages.hpp desktop/runner.hpp .toolchain/native/ready $(CRYPTO)/libcrypto.a
 	@mkdir -p $(@D)
-	$(CXX) -std=c++20 -Wall -Wextra -Werror -O1 -isystem .toolchain/native/usr/include $$(pkg-config --cflags gio-2.0) -c $< -o $@.tmp
+	$(CXX) -std=c++20 -Wall -Wextra -Werror -O1 -isystem $(CRYPTO)/include -isystem .toolchain/native/usr/include $$(pkg-config --cflags gio-2.0) -c $< -o $@.tmp
 	mv $@.tmp $@
 
-GTK_FLAGS = $(BIN)/packages.o -L$(NATIVE_LIB) -lzip -lcrypto -lsqlite3 -Wl,-rpath,'$$ORIGIN/../../$(NATIVE_LIB)' -std=c++20 -Wall -Wextra -Werror -O2 $$(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 gio-unix-2.0 jsoncpp)
+GTK_FLAGS = $(BIN)/packages.o -L$(NATIVE_LIB) -lzip $(CRYPTO)/libcrypto.a -Wl,--exclude-libs,libcrypto.a -lsqlite3 -Wl,-rpath,'$$ORIGIN/../../$(NATIVE_LIB)' -std=c++20 -Wall -Wextra -Werror -O2 $$(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 gio-unix-2.0 jsoncpp)
 $(BIN)/strata-gtk: $(NATIVE_DEPS)
 	@mkdir -p $(@D)
 	$(CXX) $< $(GTK_FLAGS) -o $@.tmp
@@ -157,9 +161,16 @@ test-native: native build/ui/demo.pub $(BIN)/desktop-test
 	G_DEBUG=fatal-warnings GSETTINGS_BACKEND=memory GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
 	    WEBKIT_DISABLE_COMPOSITING_MODE=1 xvfb-run -a timeout 25 $(BIN)/desktop-test --package
 
-$(BIN)/desktop-test: tests/desktop.cpp tests/native_library.hpp $(NATIVE_DEPS)
+$(BIN)/desktop-test: tests/desktop.cpp tests/native_library.hpp tests/native_lab.hpp $(NATIVE_DEPS)
 	$(CXX) $< $(GTK_FLAGS) -o $@
 
+
+.PHONY: test-native-lab
+test-native-lab: native build/ui/demo.pub $(BIN)/desktop-test
+	@mkdir -p build/desktop-check
+	@test -n "$$STRATA_NATIVE_FIRST_2" && test -n "$$STRATA_NATIVE_KEY_2" || { echo "Set the second package and trusted key. See docs/desktop.md"; exit 1; }
+	G_DEBUG=fatal-warnings GSETTINGS_BACKEND=memory GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+	    WEBKIT_DISABLE_COMPOSITING_MODE=1 xvfb-run -a timeout 100 $(BIN)/desktop-test --lab
 
 .PHONY: ui-bundle
 ui-bundle: ui

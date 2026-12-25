@@ -15,10 +15,10 @@ enum Operation : Byte {
     Visible = 6, Enabled = 7, Brand = 8, Address = 9, WindowTitle = 10,
     Stack = 11, Active = 12, Caption = 13, ShowPage = 14, Prompt = 15,
     CreatePage = 16, DestroyPage = 17, Launch = 18, CancelJob = 19,
-    Deliver = 20, ShowError = 21, Reject = 22, Issue = 23, Manage = 24
+    Deliver = 20, ShowError = 21, Reject = 22, Issue = 23, Manage = 24, Permissions = 25
 };
 static GSubprocess *controller;
-static GtkWidget *window, *stack, *prompt, *pages[6], *widgets[40];
+static GtkWidget *window, *stack, *prompt, *pages[6], *widgets[52];
 static std::vector<GtkWidget *> parents;
 static bool dispatch(Byte event, Byte slot);
 

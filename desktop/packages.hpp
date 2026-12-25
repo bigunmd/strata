@@ -1,13 +1,21 @@
 #pragma once
 #include <array>
+#include <map>
 #include <optional>
 #include <string>
 #include <sqlite3.h>
 
 namespace desktop {
 using std::string;
+struct Module {
+    string executable;
+    unsigned char capability;
+};
 struct Package {
-    string raw, publisher, id, title, version, mode, html, executable;
+    string raw, publisher, id, title, version, html, schema;
+    std::map<string, Module> modes;
+    unsigned generation = 0;
+    unsigned capabilities = 0;
     std::array<unsigned, 3> numbers{};
     string caption() const { return title + " " + version; }
 };

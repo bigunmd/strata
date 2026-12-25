@@ -1,6 +1,6 @@
 //! Widget tree and later patches. Each frame ends in zero. Only this module
 //! chooses composition, labels, click targets, visibility and button states.
-use crate::{Model, APP, KIT, PACKAGE, REVIEW, RESTORE, SELECT, CLOSE, REVOKE, RETURN, STOP, FAILURE, LIMIT};
+use crate::{Model, APP, KIT, PACKAGE, APPS, REVIEW, RESTORE, SELECT, CLOSE, REVOKE, RETURN, STOP, FAILURE, LIMIT};
 
 const OPEN_PACKAGE: u8 = 31;
 const REVIEW_BUTTON: u8 = 32;
@@ -25,12 +25,17 @@ fn byte(value: u8) {
 }
 
 #[unconfined]
-fn text<const N: usize>(value: &[u8; N]) {
+fn part<const N: usize>(value: &[u8; N]) {
     let mut i = 0usize;
     while i < N {
         byte(value[i]);
         i += 1;
     }
+}
+
+#[unconfined]
+fn text<const N: usize>(value: &[u8; N]) {
+    part(value);
     byte(0);
 }
 
@@ -100,7 +105,7 @@ fn rail() {
     row(0, 10, false); text(b"toolbar");
     pair(9, ADDRESS); text(b"App address");
     label(ACCESS, false); text(b"hint"); text(b"Native preview");
-    button(REVOKE_BUTTON, REVOKE, 0); text(b"revoke"); text(b"Revoke CPU");
+    button(REVOKE_BUTTON, REVOKE, 0); text(b"revoke"); text(b"Revoke access");
     end();
     row(TASK, 12, false); text(b"manager");
     label(STATUS, true); text(b"state"); text(b"Native task");
@@ -130,9 +135,10 @@ fn card(page: u8) {
 }
 
 #[unconfined]
-fn title(m: &Model) {
-    let mut i = 0usize;
-    while i < 96 && m.title[i] != 0 {
+fn title(m: &Model, index: u8) {
+    let mut i = (index as usize) * 96;
+    let end = i + 96;
+    while i < end && m.title[i] != 0 {
         byte(m.title[i]);
         i += 1;
     }
@@ -140,41 +146,57 @@ fn title(m: &Model) {
 }
 
 #[unconfined]
-fn packages() {
-    label(0, false); text(b"section"); text(b"SIGNED APP");
-    row(0, 12, false); text(b"card");
-    label(0, false); text(b"badge"); text(b"SDK");
+fn packages(index: u8) {
+    let offset = index * 6;
+    row(36 + offset, 12, false); text(b"card");
+    label(49 + index, false); text(b"badge"); text(b"APP");
     column(4, true); text(b"info");
-    label(PACKAGE_TITLE, false); text(b"name"); text(b"Local package");
-    label(PACKAGE_HELP, false); text(b"hint"); text(b"SDK v1");
+    label(PACKAGE_TITLE + offset, false); text(b"name"); text(b"Local package");
+    label(PACKAGE_HELP + offset, false); text(b"hint"); text(b"SDK v1");
     end();
-    button(RESTORE_BUTTON, RESTORE, 0); text(b"action"); text(b"Restore");
-    button(REVIEW_BUTTON, REVIEW, 0); text(b"action"); text(b"Install");
-    button(OPEN_PACKAGE, PACKAGE, 0); text(b"install"); text(b"Open");
+    button(RESTORE_BUTTON + offset, RESTORE, index); text(b"action"); text(b"Restore");
+    button(REVIEW_BUTTON + offset, REVIEW, index); text(b"action"); text(b"Install");
+    button(OPEN_PACKAGE + offset, PACKAGE, index); text(b"install"); text(b"Open");
     end();
 }
 
 #[unconfined]
-fn package_state(m: &Model, room: bool) {
-    let busy = crate::package_open(m);
-    visible(OPEN_PACKAGE, m.installed);
-    enabled(OPEN_PACKAGE, room);
-    enabled(REVIEW_BUTTON, !busy);
-    enabled(RESTORE_BUTTON, !busy);
-    visible(RESTORE_BUTTON, m.recovery);
-    pair(13, REVIEW_BUTTON);
-    if m.installed { text(b"Update"); } else { text(b"Install"); }
+fn package_state(m: &Model, room: bool, index: u8) {
+    let offset = index * 6;
+    let state = m.catalog[index as usize];
+    visible(36 + offset, state != 0);
+    if state == 0 { return; }
+    let installed = state >= 2;
+    pair(13, 49 + index);
+    if installed {
+        if m.formats[index as usize] == 2 { text(b"V2"); } else { text(b"V1"); }
+        byte(0);
+    } else {
+        text(b""); byte(index + 1);
+    }
+    let busy = crate::package_open(m, index);
+    visible(OPEN_PACKAGE + offset, installed);
+    enabled(OPEN_PACKAGE + offset, room);
+    enabled(REVIEW_BUTTON + offset, !busy);
+    enabled(RESTORE_BUTTON + offset, !busy);
+    visible(RESTORE_BUTTON + offset, state == 3);
+    pair(13, REVIEW_BUTTON + offset);
+    if installed { text(b"Update"); } else { text(b"Install"); }
     byte(0);
-    pair(13, PACKAGE_TITLE);
-    if m.installed { title(m); } else { text(b"Install a signed app"); }
+    pair(13, PACKAGE_TITLE + offset);
+    if installed { title(m, index); } else { text(b"Install a signed app"); }
     byte(0);
-    pair(13, PACKAGE_HELP);
+    pair(13, PACKAGE_HELP + offset);
     if busy {
         text(b"Close all copies before switching versions.");
-    } else if m.installed {
-        text(b"Local copy  /  CPU access on request");
+    } else if installed {
+        if m.formats[index as usize] == 2 {
+            text(b"Ed25519 + ML-DSA-65 verified");
+        } else {
+            text(b"Ed25519 verified");
+        }
     } else {
-        text(b"Local SDK v1 package  /  Trusted publisher only");
+        text(b"Trusted publisher only  /  Review before installing");
     }
     byte(0);
 }
@@ -185,10 +207,12 @@ pub fn layout() {
     rail();
     byte(11);
     column(16, true); text(b"library");
-    column(16, false); text(b"catalog");
+    column(10, false); text(b"catalog");
     label(0, false); text(b"headline"); text(b"App library");
     label(INFO, false); text(b"hint"); text(b"Choose an app to open in a new tab.");
-    packages();
+    label(0, false); text(b"section"); text(b"SIGNED APPS");
+    let mut index = 0u8;
+    while index < APPS { packages(index); index += 1; }
     label(0, false); text(b"section"); text(b"BUNDLED APPS");
     card(APP);
     card(KIT);
@@ -209,9 +233,10 @@ fn tabs(m: &Model) {
             if i != 0 {
                 pair(13, TITLE + i);
                 let page = m.page[i as usize];
-                if page == PACKAGE { title(m); }
+                if page >= PACKAGE { title(m, page - PACKAGE); }
                 else if page == APP { text(b"Pore Volume"); } else { text(b"UI kit"); }
                 byte(i);
+                if page >= PACKAGE { pair(25, i); byte(m.grant[i as usize]); }
             }
         }
         i += 1;
@@ -224,21 +249,30 @@ fn toolbar(m: &Model) {
     pair(13, ADDRESS);
     if page == APP {
         text(b"strata://pore-volume");
-    } else if page == PACKAGE {
-        text(b"strata://installed");
+    } else if page >= PACKAGE {
+        part(b"strata://");
+        let mut i = ((page - PACKAGE) as usize) * 64;
+        let end = i + 64;
+        while i < end && m.address[i] != 0 { byte(m.address[i]); i += 1; }
+        byte(0);
     } else if page == KIT {
         text(b"strata://ui-kit");
     } else {
         text(b"strata://library");
     }
     byte(0);
-    let allowed = m.grant[m.active as usize] != 0;
+    let grant = m.grant[m.active as usize];
+    let allowed = grant != 0;
     visible(REVOKE_BUTTON, allowed);
     pair(13, ACCESS);
-    if allowed {
+    if grant == 3 {
+        text(b"CPU + GPU allowed");
+    } else if grant == 2 {
+        text(b"GPU allowed for this tab");
+    } else if grant == 1 {
         text(b"CPU allowed for this tab");
-    } else if page == APP || page == PACKAGE {
-        text(b"CPU: ask each time");
+    } else if page == APP || page >= PACKAGE {
+        text(b"Ask before native runs");
     } else {
         text(b"Native preview");
     }
@@ -252,9 +286,9 @@ fn task(m: &Model) {
     enabled(STOP_BUTTON, !m.stopping);
     pair(13, STATUS);
     if m.stopping {
-        text(b"Stopping CPU task for tab");
+        text(b"Stopping task for tab");
     } else if m.running != 0 {
-        text(b"Running on CPU for tab");
+        if m.device == 2 { text(b"Running on GPU for tab"); } else { text(b"Running on CPU for tab"); }
     } else if m.outcome == STOP {
         text(b"Task stopped in tab");
     } else if m.outcome == FAILURE {
@@ -271,7 +305,8 @@ pub fn draw(m: &Model) {
     toolbar(m);
     task(m);
     let room = crate::free_slot(m) != 0;
-    package_state(m, room);
+    let mut index = 0u8;
+    while index < APPS { package_state(m, room, index); index += 1; }
     enabled(OPEN_APP, room);
     enabled(OPEN_KIT, room);
     pair(13, INFO);
@@ -286,11 +321,17 @@ pub fn draw(m: &Model) {
 }
 
 #[unconfined]
-pub fn prompt(m: &Model, slot: u8) {
+pub fn prompt(m: &Model, slot: u8, missing: u8) {
     pair(15, slot);
-    if m.page[slot as usize] == PACKAGE { title(m); } else { text(b"Pore Volume"); }
-    text(b"Allow native CPU access? Use trusted apps only. The Linux sandbox restricts files and network access. Closing the tab clears access.");
-    text(b"Cancel");
+    byte(missing);
+    let page = m.page[slot as usize];
+    if page >= PACKAGE { title(m, page - PACKAGE); } else { text(b"Pore Volume"); }
+    if missing >= 2 {
+        text(b"Only allow trusted code. GPU access exposes the shared driver and has no video memory quota. Closing this tab clears access.");
+    } else {
+        text(b"Allow native CPU access? Linux restricts files and network access. Closing this tab clears access.");
+    }
+    if page >= PACKAGE { text(b"Skip new access"); } else { text(b"Cancel"); }
     text(b"Allow once");
     text(b"Until tab closes");
 }
@@ -302,7 +343,7 @@ pub fn create(slot: u8, page: u8) { pair(16, slot); byte(page); }
 pub fn destroy(slot: u8) { pair(17, slot); }
 
 #[unconfined]
-pub fn run(slot: u8) { pair(18, slot); }
+pub fn run(slot: u8, device: u8) { pair(18, slot); byte(device); }
 
 #[unconfined]
 pub fn stop(slot: u8) { pair(19, slot); }
@@ -317,20 +358,21 @@ pub fn error<const N: usize>(slot: u8, message: &[u8; N]) {
 }
 
 #[unconfined]
-pub fn issue(slot: u8) { pair(23, slot); }
+pub fn issue(slot: u8, mask: u8) { pair(23, slot); byte(mask); }
 
 #[unconfined]
-pub fn manage(m: &Model, action: u8) {
+pub fn manage(m: &Model, action: u8, index: u8) {
     pair(24, action);
+    byte(index);
     if action == RESTORE {
         text(b"Restore");
         text(b"Switch the app and its save together. The current copy becomes the recovery copy.");
-    } else if m.installed {
+    } else if m.catalog[index as usize] >= 2 {
         text(b"Update");
         text(b"Keep the save and start with an empty cache. The current version replaces any previous recovery copy.");
     } else {
         text(b"Install");
-        text(b"This app can save data and request native CPU access.");
+        text(b"This app can save data and request native access.");
     }
     text(b"Only install trusted code. Running native code requires separate approval.");
 }

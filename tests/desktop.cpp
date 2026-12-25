@@ -252,6 +252,7 @@ static void check_stop() {
 }
 
 #include "native_library.hpp"
+#include "native_lab.hpp"
 
 int main(int argc, char **argv) {
     if (argc == 2 && string(argv[1]) == "--reopen") {
@@ -270,6 +271,9 @@ int main(int argc, char **argv) {
         gtk_main();
         return shutdown_controller();
     }
+    bool lab = argc == 2 && string(argv[1]) == "--lab";
+    g_unsetenv("STRATA_NATIVE_KEY_3");
+    if (!lab) g_unsetenv("STRATA_NATIVE_KEY_2");
     check_stop();
     gchar *root = g_dir_make_tmp("strata-native-XXXXXX", nullptr);
     g_assert(root);
@@ -280,9 +284,9 @@ int main(int argc, char **argv) {
     gtk_init(&argc, &argv);
     start();
     bool sdk = argc == 2 && string(argv[1]) == "--package";
-    g_timeout_add(330, sdk ? sdk_exercise : exercise, nullptr);
+    g_timeout_add(330, lab ? lab_exercise : sdk ? sdk_exercise : exercise, nullptr);
     gtk_main();
-    g_assert(!worker && (sdk || closing));
+    g_assert(!worker && (lab || sdk || closing));
     int status = shutdown_controller();
     library.reset();
     if (sdk && !status) {
@@ -293,9 +297,12 @@ int main(int argc, char **argv) {
                               nullptr, nullptr, &rc, nullptr) && rc == 0);
         g_print("OK: restored 42 in a fresh GTK process without a grant\n");
     }
+    entries[1].library.reset();
+    unlink((string(root) + "/entry-2/native.sqlite").c_str());
+    rmdir((string(root) + "/entry-2").c_str());
     unlink((string(root) + "/native.sqlite").c_str());
     rmdir(root);
     g_free(root);
-    if (!sdk && !status) g_print("OK: layout, duplicate tabs, grants, job return, stop, retry, limits and shutdown\n");
+    if (!lab && !sdk && !status) g_print("OK: layout, duplicate tabs, grants, job return, stop, retry, limits and shutdown\n");
     return status;
 }
