@@ -1,0 +1,13 @@
+[book]
+title = "Strata Developers"
+language = "en"
+
+[output.html]
+git-repository-url = "https://github.com/bigunmd/strata"
+preferred-dark-theme = "navy"
+default-theme = "light"
+additional-css = ["theme.css"]
+
+[output.html.search]
+enable = true
+limit-results = 20

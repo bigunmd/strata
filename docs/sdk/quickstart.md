@@ -52,7 +52,7 @@ The test explicitly permits CPU execution for these cases. Expect `"passed": 5`.
 - Choose **Run Web**. The default input `12` gives `144` without a prompt.
 - Choose **Run Native CPU** and decline. Check that Web still works.
 - Choose **Run Native CPU** again. Select CPU and **Allow once**. The result shows `144` and **Native CPU · Rattle**.
-- Close the tab and reopen Square Lab from the library. The result returns without another calculation. Close the window to discard the preview library.
+- Close a tab during a native job and use Task Manager to return to the same calculation. A completed tab closes normally. Close the window to discard the preview library.
 
 ## 5. Make it yours
 

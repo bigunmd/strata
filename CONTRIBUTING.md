@@ -5,7 +5,7 @@ A small test, a clearer setup step or a reproducible bug report is a good first 
 ## Try a first change
 
 1. Check [existing issues](https://github.com/bigunmd/strata/issues). For a larger change, describe the user problem in a [feature request](https://github.com/bigunmd/strata/issues/new?template=feature.yml) first.
-2. Fork the repository and clone your fork into `~/github/strata` in Linux. Use Git with SHA-256 support. The tested environment is Ubuntu 24.04 on x86-64 with WSL 2 and WSLg. Check the [build prerequisites](docs/runtime.md#setup), including uv and rustup.
+2. Fork the repository and clone your fork into `~/github/strata` in Linux. Use Git with SHA-256 support. The tested environment is Ubuntu 24.04 on x86-64 with WSL 2 and WSLg. Check the [build prerequisites](docs/runtime.md#setup), including jq and rustup.
 3. From the checkout, create a focused branch and run the bundled example. The first setup downloads the pinned toolchains.
 
 ```sh
@@ -18,11 +18,11 @@ Expect `2058` from Pore Volume. This path exercises the [Rattle launch checks](r
 
 ## Ideas for a small patch
 
-- Add a case to the [selection tests](tests/test_runtime_frame.py) with two mode names that differ only in their final byte. Check that both return the correct row ID.
-- Check keyboard navigation in the [app library](browser/library.py) and improve a missing focus cue.
+- Add a case to the [selection tests](tests/native_core.cpp) with two mode names that differ only in their final byte. Check that both return the correct row ID.
+- Check keyboard navigation in the [app library](desktop/src/view.rt) and improve a missing focus cue.
 - Follow [the local link walkthrough](docs/packages.md#try-local-links) from a clean checkout and clarify a confusing step.
 
-Keep app-specific inputs, UI and limits in the app. Keep the launch protocol in Rattle and platform code in adapters. Use uv with the pinned interpreter and locked dependencies. The Make targets set this up for you.
+Keep app-specific inputs, UI and limits in the app. Keep the launch protocol in Rattle and platform code in adapters. Keep Python limited to the optional loopback demo server.
 
 ## Test and submit
 

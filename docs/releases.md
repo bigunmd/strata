@@ -4,9 +4,9 @@ Use a trusted publisher whose public key the profile already has. The installer 
 
 ## From a link
 
-Choose **App library → Install from link** or enter a direct HTTPS package URL in the Strata address bar. Choose **Download for review**. Check the source, negotiated transport, app ID, version, size, publisher fingerprint, update channel and declared capabilities before confirming. Installation grants no CPU or GPU access.
+Choose **App library → Install from link** and paste a direct HTTPS package URL. Choose **Download for review**. Check the source, negotiated transport, app ID, version, size, publisher fingerprint, update channel and declared capabilities before confirming. Installation grants no CPU or GPU access.
 
-The [host downloader](../host/transport.py) accepts an ASCII HTTPS URL up to 1,024 characters with a lowercase DNS hostname and a simple path ending in `.strata`. It checks public DNS results and connects to those addresses on port 443 with certificate and hostname verification. Credentials, query strings, fragments, redirects, private addresses and HTTP proxies are unsupported. Serve uncompressed bytes with one Content-Length header, HTTP 200 and no transfer encoding. The package limit is 32 MiB.
+The [host downloader](../desktop/https.hpp) accepts an ASCII HTTPS URL up to 1,024 characters with a lowercase DNS hostname and a simple path ending in `.strata`. It checks public IPv4 results and connects to those addresses on port 443 with certificate and hostname verification. Credentials, query strings, fragments, redirects, private addresses and HTTP proxies are unsupported. Serve uncompressed bytes with one Content-Length header, HTTP 200 and no transfer encoding. The package limit is 32 MiB.
 
 ## Updates
 
@@ -20,28 +20,28 @@ Select **Check for updates** in the installed app card. The host asks before mak
 
 The complete package downloads for each check. Strata verifies the signature, inventory, platform and identity before comparing the three numeric version components. An identical file is current. A lower version or different bytes at the same version are refused for ordinary updates. A [signing key transition](sdk/signing.md#device-policy) is a separate action on unchanged app files. A higher version requires a separate confirmation. The dialog lists the future channel so the user can review a publisher's change of source.
 
-- Finish running jobs and saves first. Save unsaved edits in all copies of this app. The current window closes its affected tabs after a successful replacement.
-- The [store](../host/packages.py) rechecks the reviewed bytes and original installation under an exclusive lock. It stages and syncs the new file before atomic replacement. Cancellation, validation failure or failed staging leaves the old installation in place.
-- Compatible data, cache and moved data locations stay with the publisher and app ID. A new file instance invalidates remembered grants. Older tabs in other windows must reopen before new launches or saves.
+- Finish running jobs and saves first. Save unsaved edits in all copies of this app. Close all copies before using a library update button. A successful SDK update closes the app’s tabs.
+- The [store](../desktop/packages.cpp) rechecks the reviewed bytes and original installation under an exclusive lock. It commits the new archive, permissions and recovery point in a SQLite transaction. Cancellation, validation failure or failed staging leaves the old installation in place.
+- Compatible saves and moved data locations stay with the publisher and app ID. A new file instance invalidates remembered grants. Cache is cleared. Use a single browser window per profile.
 - Publishers own data compatibility. Version records, validate them before changing anything and retain a recovery path for incompatible formats. Strata does not run migration scripts. Removing the installation also removes its version baseline.
 
 ## Restore a version
 
-**App library → Restore version…** switches to the last installed signed package and its saved data without downloading anything. Check the version and save size, then confirm. Older code can lack fixes. Open the app again to use the restored save. A second restore switches back, including any data saved in the newer version.
+**App library → Restore** switches to the last installed signed package and its saved data without downloading anything. Check the version and save size, then confirm. Older code can lack fixes. Open the app again to use the restored save. A second restore switches back, including any data saved in the newer version.
 
 - Before every successful update the host keeps one local recovery copy. The copy contains the outgoing signed package and the exact saved text. Missing and empty saves remain distinct. The library includes its size in **Total**.
 - When the incoming manifest declares a [save schema](packages.md#app-storage), Strata checks the active save against those rules. On mismatch the user can cancel or choose **Update and start empty**. The old save stays in the recovery copy. Without a schema Strata preserves the active record and cannot predict compatibility.
 - An ordinary update replaces the previous recovery copy. If a newer version is already in that copy, use **Restore version…** to return to its saved state. Downloading that release again starts a new update instead. Export important records before switching versions.
-- Finish active native jobs and writes first. Restoring closes this app's tabs, drops their unsaved edits and clears the cache. The current version and its save become the next recovery copy. CPU and GPU grants reset. Web content cannot request a rollback.
-- Recovery files live under `recovery/<publisher>/` in the local profile, even when the active data directory is on another drive. Keep that drive connected. The copy has no separate encryption. It is excluded from app storage, save export and cache. Removing an app also deletes its recovery copy after confirmation. Choosing to keep data on removal keeps only the active record.
+- Finish active native jobs and writes first. Close the tabs before restoring. The current version and its save become the next recovery copy. CPU and GPU grants reset. Web content cannot request a rollback.
+- The recovery slot stays in the private library database, even when the active data directory is on another drive. Keep that drive connected. The copy has no separate encryption. It is excluded from app storage, save export and cache. Removing an app also deletes its recovery copy after confirmation. Choosing to keep data on removal keeps only the active record.
 
-The [host](../host/recovery.py) checks the profile, app, publisher, current package digest, stored checksum and package signature. The checksum detects accidental damage. It cannot authenticate data against someone with write access to the profile. The installer journals the outgoing version before changing data. If the process stops, the next locked open uses the installed package digest to finish the switch or recover the old save. An unavailable drive or invalid journal can block access until repaired. This is local recovery for process interruptions, with no guarantee against filesystem failure or power loss across devices.
+The [library](../desktop/packages.cpp) verifies the recovery archive, publisher and app ID. SQLite coordinates the swap across the library and active data store. Back up important saves separately. This cannot guarantee recovery from filesystem damage or protect against software that can modify the entire profile.
 
-[Recovery tests](../tests/test_recovery.py) · [Incompatible save demo test](../tests/browser_releases.py)
+[Transaction and restart tests](../tests/native_library.hpp) · [Schema and signing tests](../tests/native_core.cpp)
 
 ## Transport policy
 
-The pinned Python host uses [OpenSSL 3.5 hybrid groups](https://docs.openssl.org/3.5/man3/SSL_CTX_set1_curves/) through [Python's TLS API](https://docs.python.org/3.15/library/ssl.html). Release downloads require TLS 1.3. The client offers `X25519MLKEM768` first, combining X25519 and ML-KEM-768 for key agreement. A server can select a classical group such as X25519. The review reports the actual negotiated group. Set the following environment variable before launch to allow only the hybrid group.
+The [native downloader](../desktop/https.hpp) uses [OpenSSL 3.5 hybrid groups](https://docs.openssl.org/3.5/man3/SSL_CTX_set1_curves/) and the Ubuntu CA bundle. Release downloads require TLS 1.3. The client offers `X25519MLKEM768` first, combining X25519 and ML-KEM-768 for key agreement. A server can select a classical group such as X25519. The review reports the actual negotiated group. Set the following environment variable before launch to allow only the hybrid group.
 
 ```sh
 STRATA_REQUIRE_HYBRID=1 make release-demo
@@ -53,6 +53,6 @@ This applies to Strata's package downloader. A conventional browser opening a la
 
 The public page links to `http://localhost:8791/square-lab`. The opt-in helper binds to IPv4 loopback only. A second explicit click uses a same-origin token. The helper can open the installed app or fetch only the pinned first release over HTTPS. It checks the exact first-release digest against the checkout. Local software running as your user can still contact the helper. No operating system URL handler is registered.
 
-The [launcher](../scripts/release_demo.py) pins only the demo public key. Its default library is `~/.local/share/strata-release-demo/square-lab`. Close the window to stop the helper. For a fresh run set `STRATA_DEMO_ROOT` to a new private directory. Existing installations in the regular Strata library are untouched.
+The [launcher](../demo/server.py) pins only the demo public key. Its default library is `~/.local/share/strata-native-links/8791`. Close the window to stop the helper. For a fresh run set `STRATA_DEMO_ROOT` to a new private directory. Existing installations in the regular Strata library are untouched.
 
-[Transport and store tests](../tests/test_releases.py) · [Browser tests](../tests/browser_releases.py) · [Demo builder](../examples/square-lab/releases.sh)
+[Transport and store tests](../tests/native_release.hpp) · [Browser tests](../tests/native_release.hpp) · [Demo builder](../examples/square-lab/releases.sh)

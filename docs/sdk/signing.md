@@ -36,22 +36,22 @@ export STRATA_SDK_HOME="$WORK/two"
 
 Expect package format 2, generation 2 and five passing cases. Compare the verification results. The publisher ID and app version stay fixed. The release key fingerprint and package digest change. Re-sign each deployed version that needs a direct transition. Regular updates with changed code must follow in a separate release.
 
-To test the native prompt in an isolated library, run the following command and choose **App library → Install package…**. Select the new file printed by the command. The first generation opens in a temporary SDK preview.
+To test the native prompt in an isolated library, run the following command and choose **Close tab → App library → Update from a signed file**. Select the new file printed by the command. The first generation opens in a temporary SDK preview.
 
 ```sh
 printf '%s\n' "$NEW"
 STRATA_SDK_HOME="$WORK/one" "$SDK" preview "$OLD"
 ```
 
-Compare both key fingerprints with the publisher's independently authenticated announcement. **Cancel** retains the old keys. **Approve new keys** closes that app's tabs and resets native grants. Reopen the app to choose any native access again. Preview discards the profile when the window closes.
+Compare both key fingerprints with the publisher's independently authenticated announcement. **Cancel** retains the old keys. **Change release keys for** resets native grants. Reopen the app to choose any native access again. Preview discards the profile when the window closes.
 
 ## Device policy
 
 - Bootstrap a dedicated profile with `publisher/trust/local.pub` from the SDK home through an independently authenticated channel. The profile's destination is `trust/local.pub`. Never replace a live profile's trust file to perform a rotation. The primary publisher accepts only its configured signature format. A [local file approval](../packages.md#approve-one-local-file) covers one installation by a different publisher and cannot lower the primary policy. There is no automatic conversion from a legacy publisher.
-- The [host policy](../../host/key_policy.py) records the minimum accepted history per profile, authority and app ID. The initial trust file sets the minimum for a fresh profile. On first installation with newer keys the native install confirmation also approves the new generation.
+- The [host policy](../../desktop/packages.cpp) records the minimum accepted history per profile, authority and app ID. The initial trust file sets the minimum for a fresh profile. On first installation with newer keys the native install confirmation also approves the new generation.
 - The authority signs the entire ordered release key history. Both components must be fresh. Only an extension of the accepted history can advance it. The same publisher ID, app ID and exact extracted files must match for a rotation. The signed replacement can arrive by file or [HTTPS](../releases.md). App code cannot approve it.
 - Applying a transition preserves current data, cache and storage location. It **deletes the previous recovery copy and its save** because that copy was signed with retired keys. Export any needed old data before approval. A later update under the new keys can create a new recovery copy.
-- A local journal binds approval to the two exact package digests. The next locked open finalizes an interrupted switch. The accepted history survives restart and uninstall. Old packages, conflicting histories and recovery copies signed by earlier generations are rejected.
+- One SQLite transaction updates the verified archive, approved history, recovery slot and permissions. The accepted history survives restart and uninstall. Old packages, conflicting histories and recovery copies signed by earlier generations are rejected.
 - Retirement is local to the app and profile that accepted it. Other apps and devices require their own transition. There is no online revocation service or protection against restoring an older copy of the entire profile. Software with write access to the profile remains trusted.
 - Keep one authoritative issuance history. Never issue concurrent successors from the same history. If the authority is lost or compromised, stop distribution. This prototype has no in-band replacement of that trust anchor.
 
@@ -61,4 +61,4 @@ The v2 envelope contains `STRATA`, a zero byte, byte `2`, the release certificat
 
 A pair contains Ed25519 first and ML-DSA-65 second. Public keys occupy 32 and 1,952 bytes. Signatures occupy 64 and 3,309 bytes. The local v2 trust file contains the public authority pair and its signed release certificate. The publisher ID is SHA-256 of the public authority pair. All package bytes including signatures count against the existing 32 MiB limit.
 
-[Verifier](../../host/signatures.py) · [SDK key tools](../../scripts/signing.py) · [Lifecycle tests](../../tests/test_signing.py) · [GTK consent test](../../tests/browser_signing.py)
+[Verifier](../../desktop/packages.cpp) · [SDK key tools](../../sdk/sign.hpp) · [Lifecycle tests](../../tests/native_core.cpp) · [GTK consent test](../../tests/native_signing.hpp)

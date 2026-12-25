@@ -1,0 +1,26 @@
+.light {
+    --links: #006f67;
+    --sidebar-active: #006f67;
+    --sidebar-bg: #f2f7f7;
+    --fg: #142b3c;
+}
+.navy { --links: #69e6d2; --sidebar-active: #69e6d2; }
+.content main { line-height: 1.55; }
+.content a[href^="http://localhost:8791/"] {
+    display: inline-block;
+    padding: .6em 1.2em;
+    border-radius: .45em;
+    color: white;
+    background: #006f67;
+    font-weight: 600;
+}
+.content h1 { letter-spacing: -.025em; }
+.menu-title::before {
+    display: inline-block;
+    width: 1.15em;
+    height: 1.15em;
+    margin-right: .45em;
+    content: "";
+    background: url("strata.svg") center/contain no-repeat;
+    vertical-align: -.2em;
+}

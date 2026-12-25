@@ -40,13 +40,7 @@ Use an authorized SDK home. Only initialize a publisher when development signing
 ```sh
 "$SDK" --json publisher
 BUILD=$("$SDK" --json build "$APP") || { printf '%s\n' "$BUILD" >&2; exit 1; }
-PACKAGE=$(printf '%s' "$BUILD" | .toolchain/uv-dist/bin/uv run --locked --offline python -c '
-import json, sys
-reply = json.load(sys.stdin)
-if reply["sdk"] != 1 or not reply["ok"]:
-    sys.exit("Incompatible build response")
-print(reply["result"]["package"])
-') || exit 1
+PACKAGE=$(printf '%s\n' "$BUILD" | jq -er 'select(.sdk == 1 and .ok) | .result.package') || exit 1
 ```
 
 Take `PACKAGE` from `result.package` as a literal filename. Pass it as a single argument. Compare `result.id`, `version`, `publisher` and `sha256` to the build record.

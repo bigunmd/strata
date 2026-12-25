@@ -3,7 +3,7 @@
 Build independently with `make pore-volume` from the repository root. Run through Strata with an explicit grant.
 
 ```sh
-printf '4 3\n' | .toolchain/uv-dist/bin/uv run --locked --offline python -m host pore-volume --allow-cpu
+make demo  # grants CPU for the bundled 4 x 3 example
 bash examples/pore-volume/tests/run.sh
 ```
 

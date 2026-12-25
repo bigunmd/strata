@@ -4,7 +4,7 @@ Square a number on the Web or in a native Rattle CPU process. Save the number, u
 
 **Linux x86-64 · Signed demo · Optional CPU · No GPU required**
 
-[Continue to Strata](http://localhost:8791/square-lab){ .md-button .md-button--primary }
+[Continue to Strata](http://localhost:8791/square-lab)
 
 This link opens the local handoff page on your own computer. It only works while the demo window is running. The page offers **Install in Strata** or **Open in Strata**. Visiting this site alone cannot install an app.
 
@@ -29,4 +29,4 @@ If the local handoff is unavailable, copy a link into **App library → Install 
 | [Square Lab 0.1.0](square-lab-0.1.0.strata) | Save a number and check for updates |
 | [Square Lab 0.2.0](latest.strata) | Restore a saved input and try 42 |
 
-The demo verifies packages against a public key pinned in the [demo launcher](../../../scripts/release_demo.py). Its SHA-256 fingerprint is `1f7f0f4fc76a83d0ce55eaa8f7ee4cdd89a9daf0170518ffa194fbb3edf2d117`. Trust only reviewed releases. Closing the demo window stops the local handoff. The demo library persists separately.
+The demo verifies packages against a public key pinned in the [demo launcher](../../../demo/server.py). Its SHA-256 fingerprint is `1f7f0f4fc76a83d0ce55eaa8f7ee4cdd89a9daf0170518ffa194fbb3edf2d117`. Trust only reviewed releases. Closing the demo window stops the local handoff. The demo library persists separately.

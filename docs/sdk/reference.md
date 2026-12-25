@@ -23,7 +23,7 @@ variants.linux-x86_64 = "square"
 
 - `sdk` selects the development contract. `protocol` selects browser messaging. `actions` selects the consent API. All three are integers. The SDK rejects missing or incompatible contract versions. The browser still loads earlier protocol 2 packages without `sdk`. Older browsers may reject the new field.
 - `version` identifies the app release. Use three decimal components of one to six digits each. Changed package bytes need a new version when the output exists. A replacement installation needs fresh grants.
-- App and mode IDs match `[a-z][a-z0-9-]{0,62}`. Avoid `library` and bundled app IDs. Titles contain 1–60 printable characters. An optional mode label contains 1–64. Avoid surrounding whitespace.
+- App and mode IDs match `[a-z][a-z0-9-]{0,62}`. Avoid `library` and bundled app IDs. Use 1–60 ASCII characters for the title, starting with a letter or digit. Spaces, dots, underscores and hyphens are also allowed. Use a short printable mode label.
 - The v1 builder compiles one CPU mode. The variant value is the binary name, never a path. Use 1–81 lowercase letters, digits, underscores and hyphens with an alphanumeric first character. Strata resolves the signed variant.
 - List each JS or CSS filename exactly once. Use lowercase letters, digits, hyphens and underscores for the stem, up to 80 characters. Include each once in HTML. Keep the [bridge](../../sdk/starter/strata.js) byte-identical and before the app script. The host replaces the markers while loading the package. Opening the template directly in a browser skips this step.
 

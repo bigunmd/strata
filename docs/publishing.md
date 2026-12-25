@@ -4,16 +4,16 @@ Edit the English Markdown in `docs/`. It works in the repository and feeds the s
 
 ## Preview locally
 
-Install uv and Make. Use the repository root as the working directory.
+Install Make, Perl and mdBook 0.5.3 or Cargo. Use the repository root as the working directory.
 
 ```sh
 make docs
 make docs-serve
 ```
 
-Open the local URL printed by MkDocs. Stop the development server with Ctrl+C. The documentation environment uses [its own lockfile](../tools/docs/uv.lock). The first build downloads dependencies. No GTK, native builds, profile or signing key is needed.
+Open the local URL printed by mdBook. Stop the development server with Ctrl+C and restart it after source changes. The [builder](../tools/docs/build.sh) uses mdBook 0.5.3 or installs it locally with Cargo and the release lockfile. No GTK, native builds, profile or signing key is needed.
 
-`make docs` uses strict mode. Broken internal links, missing source targets and invalid anchors fail the build. Check the output before publishing.
+`make docs` checks source links, the starter manifest, sample JSON and published files. Check the output before publishing.
 
 | Output | Purpose |
 | --- | --- |
@@ -31,7 +31,7 @@ The [workflow](../.github/workflows/docs.yml) builds on pull requests and pushes
 2. Run **Developer documentation** on `main` once from Actions. Subsequent pushes to `main` deploy automatically when Pages is enabled.
 3. Visit the deployment URL. Check the SDK quickstart, navigation, search, `llms.txt`, `llms-full.txt` and `sdk/v1/contract.json` under the project base path. Compare the JSON with `sdk/strata --json contract` in the deployed revision.
 
-The configured site base is `https://bigunmd.github.io/strata/`. Update `site_url` and `repo_url` in [mkdocs.yml](../mkdocs.yml) for a fork or custom domain.
+The configured site base is `https://bigunmd.github.io/strata/`. Update the URLs in the [site generator](../tools/docs/pages.pl) and [book configuration](../tools/docs/book.toml) for a fork or custom domain.
 
 ## Optional GitHub Wiki
 

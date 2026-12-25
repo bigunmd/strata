@@ -1,13 +1,13 @@
 # Pressure Lab
 
-Build independently with `make publisher` once and `make package`. In `make browser`, [install the signed package](../../docs/packages.md) from `dist/pressure-lab-1.3.0.strata`. Open it in the app library or use `strata://pressure-lab` after installation. With no save, the initial simulation runs in a JavaScript Web Worker without using native permissions. Adjust either well, the grid or the step count. Choose **Run** on one row or **Compare available modes**. In the Strata dialog select CPU, GPU or both, then choose **Allow once**, **Allow until tab closes** or **Remember for this app**. **Web only** keeps the comparison local to the worker. Review or revoke access through **☰ → App library**. Each comparison runs sequentially, starting with Web. Changing an input clears measurements.
+Build independently with `make publisher` once and `make package`. In `make browser`, [install the signed package](../../docs/packages.md) from `dist/pressure-lab-1.3.0.strata`. Open it in the app library. With no save, the initial simulation runs in a JavaScript Web Worker without using native permissions. Adjust either well, the grid or the step count. Choose **Run** on one row or **Compare available modes**. In the Strata dialog select CPU, GPU or both, then choose **Allow once**, **Until tab closes** or **Remember for this app**. **Skip new access** keeps the comparison local to the worker. Review or revoke access through **☰ → App library**. Each comparison runs sequentially, starting with Web. Changing an input clears measurements.
 
 Hover over the map for pressure in bar. The timeline replays sixteen measured snapshots. The initial frame is illustrative. Intermediate images are quantized to 160 × 80, the final field uses every computed cell. Playback does not delay the solver.
 
 ## Stop or resume a native task
 
 1. Select 1024 × 512 and 32,768 steps. Choose **Run** on **CPU · 1 thread** and allow once.
-2. Open **☰ → Task Manager**. Close the app tab with **×**. The same task continues. Choose **Return to app** to reattach. Temporary permissions expire when the tab closes. Restored jobs show host time marked with an asterisk and no speed ratio.
+2. Open **☰ → Task Manager**. Close the app tab with **×**. The same task continues. Choose **View** to reattach. Temporary permissions expire when the tab closes. The original page stays attached to its job.
 3. Reopen **Task Manager** and choose **Stop** while the task runs. Wait for **Stopped**, then try a smaller grid. The cancelled run has no final field or timing. For a comparison, Stop during a native mode also skips remaining modes. The Web Worker belongs to the page and does not appear as a native task.
 
 ## Save a scenario
@@ -18,7 +18,7 @@ A completed run caches one 160 × 80 preview. Only matching settings show **Cach
 
 **App library → Export save…** writes the scenario as JSON. For example, `{"version":1,"width":256,"steps":4096,"high":355,"low":135}` describes a 256 × 128 grid with well pressures in bar. [Change location](../../docs/packages.md#manage-files-in-the-app-library) moves both the scenario and preview.
 
-Choose **Import save…** on the app card and select an exported JSON file, including version 1 saves from Pressure Lab 1.1. Confirm the values before replacing your save. All Pressure Lab tabs close on success. Choose **Open** to review the imported settings without starting a calculation. Invalid files, cancellation and failed writes leave the current inputs and stored data intact.
+Choose **Import save…** on the app card and select an exported JSON file, including version 1 saves from Pressure Lab 1.1. Confirm the values before replacing your save. Close Pressure Lab tabs before importing. Choose **Open** to review the imported settings without starting a calculation. Invalid files, cancellation and failed writes leave the current inputs and stored data intact.
 
 ## Model
 
@@ -39,7 +39,7 @@ The nonnegative weights sum to one. Each step is a convex combination of existin
 
 ## Historical measurements before sandbox v1
 
-Three consecutive comparisons in WSLg on an Intel Core i5-14600KF and GeForce RTX 4080 SUPER, with CPython 3.15.3 and WebKitGTK 2.52.6. The grid was 384 × 192, with 8,192 steps and wells at 380 and 120 bar. The table gives median values per column. All three native fields matched Web exactly in all runs.
+Historical measurements from three consecutive comparisons in WSLg on an Intel Core i5-14600KF and GeForce RTX 4080 SUPER, with CPython 3.15.3 and WebKitGTK 2.52.6. The grid was 384 × 192, with 8,192 steps and wells at 380 and 120 bar. The table gives median values per column. All three native fields matched Web exactly in all runs.
 
 | Mode | Elapsed, ms | Steps/s | Longest UI gap, ms | Web time / mode time |
 | --- | ---: | ---: | ---: | ---: |
