@@ -56,6 +56,8 @@ The [Python host](host/launcher.py) verifies the package. Both desktop paths use
 - [x] [Run the desktop preview](docs/desktop.md) with a Rattle event controller and a GTK/WebKit adapter. [Test](tests/desktop.cpp) clicks, CPU consent, launch, denial and exit without Python.
 - [x] Share [UI kit v1](ui/v1/README.md) between both windows and WebKit. Build a standalone reference with `make ui`.
 - [x] Replace the Python isolation bootstrap for bundled, CPU and GPU jobs. [Check real Linux enforcement](tests/test_linux_sandbox.py).
-- [ ] Move tab identity, job ownership, cancellation and scoped grants into the Rattle controller. Replay existing multi-tab tests against both hosts.
+- [x] Build the native window layout and updates in the [Rattle view](desktop/src/view.rt). GTK renders its widget tree and WebKit renders app pages.
+- [x] Move tab identity, job ownership, cancellation and scoped CPU grants into the [Rattle controller](desktop/src/main.rt). [Exercise duplicate tabs](tests/desktop.cpp), return after close, revocation, stop, retry and window shutdown without Python.
+- [ ] Replay the full [signed app tab scenarios](examples/pressure-lab/tests/browser_tabs.py) on both hosts, including persistent grants and package changes.
 - [ ] Bring signed packages, storage, updates and recovery to the native host with maintained verification libraries. Keep the existing browser until the same acceptance tests pass, including Pressure Lab and CUDA.
 - [ ] Remove Python from the default browser launch. Track SDK tooling, tests and docs separately. Keep product work moving during migration.
