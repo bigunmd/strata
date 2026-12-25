@@ -1,6 +1,8 @@
 // Separate executable. The regular desktop has no auto-consent or test bridge.
 #define STRATA_TEST
 #include "../desktop/gtk.cpp"
+#include <fstream>
+#include <thread>
 using namespace desktop;
 
 static void snapshot(GtkWidget *widget, const char *name) {
@@ -11,7 +13,7 @@ static void snapshot(GtkWidget *widget, const char *name) {
     g_object_unref(pixels);
 }
 
-static string js(Event page, const char *source) {
+static string js(Byte page, const char *source) {
     string answer;
     auto *loop = g_main_loop_new(nullptr, false);
     struct Query { string *out; GMainLoop *loop; } query{&answer, loop};
@@ -33,18 +35,29 @@ static string js(Event page, const char *source) {
     return answer;
 }
 
+static void key(guint code, bool shift = false) {
+    GdkEventKey event{};
+    event.state = GDK_CONTROL_MASK | (shift ? guint(GDK_SHIFT_MASK) : 0u);
+    event.keyval = code;
+    g_assert(shortcut(window, &event, nullptr));
+}
+
 static gboolean exercise(gpointer) {
     static int step;
     switch (step) {
     case 0:
-        if (webkit_web_view_is_loading(WEBKIT_WEB_VIEW(pages[App])) ||
-            webkit_web_view_is_loading(WEBKIT_WEB_VIEW(pages[Kit]))) return G_SOURCE_CONTINUE;
         snapshot(window, "native");
-        g_assert(dispatch(Allow) == Reject);
-        g_assert(dispatch(Ask) == Reject);
-        gtk_button_clicked(GTK_BUTTON(buttons[Kit]));
+        g_assert(!dispatch(Once, 0));
+        g_assert(!dispatch(Submit, 0));
+        g_assert(!dispatch(Select, 250));
+        gtk_button_clicked(GTK_BUTTON(widgets[7]));
+        g_assert(pages[1]);
+        gtk_button_clicked(GTK_BUTTON(widgets[20]));
+        gtk_button_clicked(GTK_BUTTON(widgets[8]));
         break;
     case 1:
+        if (webkit_web_view_is_loading(WEBKIT_WEB_VIEW(pages[Kit])) ||
+            webkit_web_view_is_loading(WEBKIT_WEB_VIEW(pages[App]))) return G_SOURCE_CONTINUE;
         g_assert(gtk_stack_get_visible_child(GTK_STACK(stack)) == pages[Kit]);
         g_assert(js(Kit, "palette.children.length") == "8");
         g_assert(js(Kit, "palette.children[2].click();token.textContent") == "--aqua: #08dfbe;");
@@ -65,7 +78,7 @@ static gboolean exercise(gpointer) {
         g_assert(js(Kit, "form.requestSubmit();feedback.textContent") == "Preview updated.");
         g_assert(js(Kit, "form.reset();document.querySelector('#sample').textContent") == "App library");
         snapshot(window, "kit");
-        gtk_button_clicked(GTK_BUTTON(buttons[App]));
+        gtk_button_clicked(GTK_BUTTON(widgets[21]));
         break;
     case 2:
         g_assert(gtk_stack_get_visible_child(GTK_STACK(stack)) == pages[App]);
@@ -82,10 +95,10 @@ static gboolean exercise(gpointer) {
         break;
     case 5:
         if (!prompt) return G_SOURCE_CONTINUE;
-        gtk_dialog_response(GTK_DIALOG(prompt), GTK_RESPONSE_ACCEPT);
+        gtk_dialog_response(GTK_DIALOG(prompt), Once);
         break;
     case 6:
-        if (busy || js(App, "result.dataset.state") == "running") return G_SOURCE_CONTINUE;
+        if (worker || js(App, "result.dataset.state") == "running") return G_SOURCE_CONTINUE;
         g_print("Pore Volume: %s\n", js(App, "result.textContent").c_str());
         g_assert(js(App, "result.textContent") == "2058 L");
         snapshot(window, "pore");
@@ -93,26 +106,159 @@ static gboolean exercise(gpointer) {
         break;
     case 7:
         if (!prompt) return G_SOURCE_CONTINUE;
-        gtk_dialog_response(GTK_DIALOG(prompt), GTK_RESPONSE_ACCEPT);
+        gtk_dialog_response(GTK_DIALOG(prompt), Once);
         break;
     case 8:
-        if (busy || js(App, "result.dataset.state") == "running") return G_SOURCE_CONTINUE;
+        if (worker || js(App, "result.dataset.state") == "running") return G_SOURCE_CONTINUE;
         g_assert(js(App, "result.textContent") == "Grid exceeds the 4,096-cell limit.");
-        gtk_button_clicked(GTK_BUTTON(buttons[Library]));
-        g_assert(gtk_stack_get_visible_child(GTK_STACK(stack)) == pages[Library]);
-        gtk_window_close(GTK_WINDOW(window));
+        gtk_button_clicked(GTK_BUTTON(widgets[20]));
+        gtk_button_clicked(GTK_BUTTON(widgets[7]));
+        g_assert(pages[3] && pages[3] != pages[1]);
+        break;
+    case 9:
+        if (webkit_web_view_is_loading(WEBKIT_WEB_VIEW(pages[3]))) return G_SOURCE_CONTINUE;
+        g_assert(js(3, "cols.value") == "4");
+        g_assert(js(1, "cols.value") == "65");
+        js(3, "button.click()");
+        break;
+    case 10:
+        if (!prompt) return G_SOURCE_CONTINUE;
+        g_assert(!dispatch(Once, 1));
+        gtk_dialog_response(GTK_DIALOG(prompt), Session);
+        g_assert(worker == 3);
+        g_assert(!dispatch(Finish, 1));
+        gtk_button_clicked(GTK_BUTTON(widgets[21]));
+        break;
+    case 11:
+        if (worker) return G_SOURCE_CONTINUE;
+        g_assert(!gtk_widget_get_visible(widgets[4]));
+        g_assert(js(1, "cols.value") == "65");
+        g_assert(js(3, "result.textContent") == "2058 L");
+        js(1, "cols.value='4';rows.value='3';button.click()");
+        break;
+    case 12:
+        if (!prompt) return G_SOURCE_CONTINUE;
+        gtk_dialog_response(GTK_DIALOG(prompt), Once);
+        g_assert(worker == 1);
+        g_assert(dispatch(Close, 1));
+        g_assert(!gtk_widget_get_visible(widgets[11]));
+        g_assert(!dispatch(Select, 1));
+        gtk_button_clicked(GTK_BUTTON(widgets[23]));
+        break;
+    case 13:
+        if (worker) return G_SOURCE_CONTINUE;
+        g_assert(gtk_widget_get_visible(widgets[4]));
+        g_assert(gtk_widget_get_visible(widgets[5]));
+        snapshot(window, "detached");
+        g_assert(dispatch(Return, 0));
+        g_assert(gtk_stack_get_visible_child(GTK_STACK(stack)) == pages[1]);
+        g_assert(!gtk_widget_get_visible(widgets[4]));
+        g_assert(js(1, "result.textContent") == "2058 L");
+        gtk_button_clicked(GTK_BUTTON(widgets[23]));
+        break;
+    case 14:
+        snapshot(window, "tabs");
+        gtk_button_clicked(GTK_BUTTON(widgets[4]));
+        g_assert(!gtk_widget_get_visible(widgets[4]));
+        js(3, "button.click()");
+        break;
+    case 15:
+        if (!prompt) return G_SOURCE_CONTINUE;
+        gtk_dialog_response(GTK_DIALOG(prompt), Once);
+        g_assert(worker == 3);
+        gtk_button_clicked(GTK_BUTTON(widgets[6]));
+        g_assert(cancelled);
+        break;
+    case 16:
+        if (worker) return G_SOURCE_CONTINUE;
+        g_assert(js(3, "result.textContent") == "Calculation stopped.");
+        js(3, "button.click()");
+        break;
+    case 17:
+        if (!prompt) return G_SOURCE_CONTINUE;
+        gtk_dialog_response(GTK_DIALOG(prompt), Once);
+        break;
+    case 18:
+        if (worker) return G_SOURCE_CONTINUE;
+        g_assert(js(3, "result.textContent") == "2058 L");
+        // Close a background view through its actual tab button.
+        {
+            GList *children = gtk_container_get_children(GTK_CONTAINER(widgets[11]));
+            gtk_button_clicked(GTK_BUTTON(g_list_last(children)->data));
+            g_list_free(children);
+        }
+        g_assert(!pages[1] && gtk_stack_get_visible_child(GTK_STACK(stack)) == pages[3]);
+        key(GDK_KEY_Tab);
+        g_assert(gtk_stack_get_visible_child(GTK_STACK(stack)) == pages[0]);
+        for (int i = 0; i < 3; ++i) {
+            g_assert(dispatch(App, 0));
+            g_assert(dispatch(Select, 0));
+        }
+        g_assert(!dispatch(App, 0));
+        g_assert(!gtk_widget_get_sensitive(widgets[7]));
+        g_assert(!gtk_widget_get_sensitive(widgets[8]));
+        break;
+    case 19:
+        snapshot(window, "full");
+        key(GDK_KEY_ISO_Left_Tab, true);
+        g_assert(gtk_stack_get_visible_child(GTK_STACK(stack)) == pages[5]);
+        key(GDK_KEY_w);
+        g_assert(!pages[5]);
+        key(GDK_KEY_t);
+        for (Byte i = 1; i <= 4; ++i) g_assert(dispatch(Close, i));
+        g_assert(gtk_stack_get_visible_child(GTK_STACK(stack)) == pages[0]);
+        g_assert(!dispatch(Close, 0));
+        g_assert(dispatch(App, 0));
+        break;
+    case 20:
+        if (webkit_web_view_is_loading(WEBKIT_WEB_VIEW(pages[1]))) return G_SOURCE_CONTINUE;
+        js(1, "button.click()");
+        break;
+    case 21: {
+        if (!prompt) return G_SOURCE_CONTINUE;
+        gtk_dialog_response(GTK_DIALOG(prompt), Once);
+        g_assert(worker == 1);
+        gboolean handled = false;
+        g_signal_emit_by_name(window, "delete-event", nullptr, &handled);
+        g_assert(handled && closing && cancelled);
         return G_SOURCE_REMOVE;
+    }
     }
     ++step;
     return G_SOURCE_CONTINUE;
 }
 
+// Confirm cancellation after an owned child has actually started, independently
+// of the very short bundled computation and the race to cancel during startup.
+static void check_stop() {
+    char sleep[] = "/usr/bin/sleep", duration[] = "3";
+    char *args[] = {sleep, duration, nullptr};
+    std::atomic_bool stop{};
+    auto start_time = g_get_monotonic_time();
+    // Before GTK starts the main thread owns exactly this one test process.
+    auto children = "/proc/self/task/" + std::to_string(getpid()) + "/children";
+    std::thread sender([&] {
+        pid_t child;
+        while (!(std::ifstream(children) >> child)) {
+            g_assert(g_get_monotonic_time() - start_time < G_TIME_SPAN_SECOND);
+            g_usleep(1000);
+        }
+        stop = true;
+    });
+    auto reply = invoke(args, "", stop);
+    sender.join();
+    g_assert(reply.code == -1 && g_get_monotonic_time() - start_time < 2 * G_TIME_SPAN_SECOND);
+    g_assert(waitpid(-1, nullptr, WNOHANG) == -1 && errno == ECHILD);
+}
+
 int main(int argc, char **argv) {
+    check_stop();
     gtk_init(&argc, &argv);
     start();
-    g_timeout_add(350, exercise, nullptr);
+    g_timeout_add(330, exercise, nullptr);
     gtk_main();
+    g_assert(!worker && closing);
     int status = shutdown_controller();
-    if (!status) g_print("OK: navigation, WebKit, grant expiry, denial, sandbox, result, refusal and shutdown\n");
+    if (!status) g_print("OK: layout, duplicate tabs, grants, job return, stop, retry, limits and shutdown\n");
     return status;
 }

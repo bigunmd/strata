@@ -1,47 +1,175 @@
-//! The desktop event loop owns navigation and one-shot CPU consent.
-//! The GTK adapter can translate widget signals but cannot choose a program.
-const LIBRARY: u8 = 1;
-const KIT: u8 = 2;
-const APP: u8 = 3;
-const ASK: u8 = 4;
-const RUN: u8 = 5;
-const DENIED: u8 = 6;
-const FINISHED: u8 = 7;
-const QUIT: u8 = 8;
-const REJECT: u8 = 9;
+//! Native desktop controller. Only the trusted adapter writes events.
+mod view;
 
-// Events arrive on the local adapter pipe. No event ID comes from JavaScript.
-fn callback(state: u8, event: u8) -> u8 {
-    if event == QUIT { return QUIT; }
-    if state == ASK {
-        if event == RUN { return RUN; }
-        if event == DENIED { return DENIED; }
-        return REJECT;
+const LIBRARY: u8 = 0;
+const APP: u8 = 1;
+const KIT: u8 = 2;
+const SELECT: u8 = 3;
+const CLOSE: u8 = 4;
+const NEXT: u8 = 5;
+const BACK: u8 = 6;
+const SUBMIT: u8 = 7;
+const ONCE: u8 = 8;
+const SESSION: u8 = 9;
+const DENY: u8 = 10;
+const REVOKE: u8 = 11;
+const FINISH: u8 = 12;
+const RETURN: u8 = 13;
+const STOP: u8 = 14;
+const QUIT: u8 = 15;
+const CLOSE_ACTIVE: u8 = 16;
+const FAILURE: u8 = 17;
+const LIMIT: u8 = 6;
+
+// Slot zero is the pinned library. A detached worker keeps its slot reserved
+// until its original WebView is reattached.
+struct Model {
+    page: [u8; 6],
+    grant: [u8; 6],
+    active: u8,
+    pending: u8,
+    running: u8,
+    detached: u8,
+    stopping: bool,
+    outcome: u8,
+}
+
+fn live(m: &Model, slot: u8) -> bool {
+    slot == LIBRARY || (slot < LIMIT && slot != m.detached && m.page[slot as usize] != 0)
+}
+
+fn free_slot(m: &Model) -> u8 {
+    let mut i = 1u8;
+    while i < LIMIT {
+        if m.page[i as usize] == 0 { return i; }
+        i += 1;
     }
-    if state == RUN {
-        if event == FINISHED { return FINISHED; }
-        return REJECT;
+    0
+}
+
+fn cycle(m: &Model, step: u8) -> u8 {
+    let mut i = (m.active + step) % LIMIT;
+    while !live(m, i) { i = (i + step) % LIMIT; }
+    i
+}
+
+#[unconfined]
+fn close(m: &mut Model, slot: u8) {
+    m.grant[slot as usize] = 0;
+    if slot == m.running {
+        m.detached = slot;
+    } else {
+        m.page[slot as usize] = 0;
+        view::destroy(slot);
     }
-    if event == LIBRARY || event == KIT || event == APP { return event; }
-    if state == APP && event == ASK { return ASK; }
-    REJECT
+    if slot == m.active { m.active = cycle(m, LIMIT - 1); }
+}
+
+#[unconfined]
+fn consent(m: &mut Model, event: u8, slot: u8) -> bool {
+    if m.pending != slot || (event != ONCE && event != SESSION && event != DENY) {
+        return false;
+    }
+    m.pending = 0;
+    if event == DENY {
+        view::error(slot, b"CPU access denied.");
+    } else {
+        if event == SESSION { m.grant[slot as usize] = 1; }
+        m.running = slot;
+        view::run(slot);
+    }
+    true
+}
+
+#[unconfined]
+fn submit(m: &mut Model, slot: u8) -> bool {
+    if slot != m.active || m.page[slot as usize] != APP { return false; }
+    if m.running != 0 || m.detached != 0 {
+        view::error(slot, b"Return to the existing task first.");
+    } else if m.grant[slot as usize] != 0 {
+        m.running = slot;
+        view::run(slot);
+    } else {
+        m.pending = slot;
+        view::prompt(slot);
+    }
+    true
+}
+
+#[unconfined]
+fn callback(m: &mut Model, event: u8, slot: u8) -> bool {
+    if slot >= LIMIT { return false; }
+    if m.pending != 0 { return consent(m, event, slot); }
+    if (event == FINISH || event == FAILURE) && slot != 0 && slot == m.running {
+        m.outcome = if m.stopping { STOP } else { event };
+        if m.stopping {
+            view::error(slot, b"Calculation stopped.");
+        } else {
+            view::result(slot);
+        }
+        m.running = 0;
+        m.stopping = false;
+        return true;
+    }
+    if event == STOP && m.running != 0 && !m.stopping {
+        m.stopping = true;
+        view::stop(m.running);
+        return true;
+    }
+    if event == RETURN && (m.running != 0 || m.detached != 0) {
+        m.active = if m.detached != 0 { m.detached } else { m.running };
+        m.detached = 0;
+        return true;
+    }
+    if !live(m, slot) { return false; }
+    if event == SUBMIT { return submit(m, slot); }
+    if event == APP || event == KIT {
+        if m.active != LIBRARY { return false; }
+        let id = free_slot(m);
+        if id == 0 { return false; }
+        m.page[id as usize] = event;
+        m.active = id;
+        view::create(id, event);
+    } else if event == SELECT {
+        m.active = slot;
+    } else if event == CLOSE && slot != LIBRARY {
+        close(m, slot);
+    } else if event == CLOSE_ACTIVE && m.active != LIBRARY {
+        let id = m.active;
+        close(m, id);
+    } else if event == NEXT {
+        m.active = cycle(m, 1);
+    } else if event == BACK {
+        m.active = cycle(m, LIMIT - 1);
+    } else if event == REVOKE && m.grant[m.active as usize] == 1 {
+        m.grant[m.active as usize] = 0;
+    } else {
+        return false;
+    }
+    true
 }
 
 #[unconfined]
 fn main() -> u8 {
-    let mut state = LIBRARY;
-    if !core::put_byte(state) { return 74; }
+    let mut m = Model {
+        page: [0u8; 6], grant: [0u8; 6], active: 0,
+        pending: 0, running: 0, detached: 0, stopping: false, outcome: 0,
+    };
+    view::layout();
+    view::draw(&m);
     loop {
         let event = core::next_byte();
         if event == -1 { return 0; }
-        if event < 0 { return 74; }
-        let action = callback(state, event as u8);
-        if !core::put_byte(action) { return 74; }
-        if action == QUIT { return 0; }
-        if action == DENIED || action == FINISHED {
-            state = APP;
-        } else if action != REJECT {
-            state = action;
+        let slot = core::next_byte();
+        if event < 0 || slot < 0 { return 74; }
+        if event == QUIT as i32 {
+            core::put_byte(0);
+            return 0;
+        }
+        if callback(&mut m, event as u8, slot as u8) {
+            view::draw(&m);
+        } else {
+            view::reject();
         }
     }
 }

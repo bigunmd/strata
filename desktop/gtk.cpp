@@ -1,129 +1,97 @@
-// GTK owns widgets. Each navigation and grant transition goes through the
-// persistent Rattle controller. Only the bundled WebView has a submit channel.
-#include <gtk/gtk.h>
+// GTK signal and resource adapter. All layout and transitions come from Rattle.
 #include <webkit2/webkit2.h>
-#include <gio/gunixinputstream.h>
-#include <poll.h>
+#include "display.hpp"
 #include "runner.hpp"
 
 namespace desktop {
-enum Event : unsigned char { Start, Library, Kit, App, Ask, Allow, Deny, Finish, Quit, Reject };
-static GSubprocess *controller;
-static GtkWidget *window, *stack, *address, *tabs, *prompt, *pages[4], *headers[4], *buttons[4];
-static bool busy, closing;
+// Mirror the wire values in desktop/src/main.rt. Button events are bound by Rattle.
+enum Event : Byte {
+    Start = 0, App = 1, Kit = 2, Select = 3, Close = 4, Next = 5, Back = 6, Submit = 7,
+    Once = 8, Session = 9, Deny = 10, Finish = 12, Return = 13, Stop = 14, Quit = 15,
+    CloseActive = 16, Failure = 17
+};
+static Byte worker, pending;
+static bool closing;
+static std::atomic_bool cancelled;
 static string request;
-static const char *titles[] = {"", "App library", "UI kit", "Pore Volume"};
-static const char *urls[] = {"", "strata://library", "strata://ui-kit", "strata://pore-volume"};
+static Result result;
 
-static Event dispatch(Event event) {
-    auto output = g_subprocess_get_stdin_pipe(controller);
-    auto input = g_subprocess_get_stdout_pipe(controller);
-    pollfd channel{g_unix_input_stream_get_fd(G_UNIX_INPUT_STREAM(input)), POLLIN, 0};
-    unsigned char reply = 0;
-    if ((event != Start && !g_output_stream_write_all(output, &event, 1, nullptr, nullptr, nullptr)) ||
-        poll(&channel, 1, 1000) <= 0 || g_input_stream_read(input, &reply, 1, nullptr, nullptr) != 1 ||
-        reply < Library || reply > Reject) {
-        g_subprocess_force_exit(controller);
-        g_error("The Rattle desktop controller stopped responding");
-    }
-    return Event(reply);
-}
-
-static GtkWidget *named(GtkWidget *widget, const char *id) {
-    gtk_widget_set_name(widget, id);
-    return widget;
-}
-
-static void add(GtkWidget *parent, GtkWidget *widget, bool expand = false) {
-    gtk_box_pack_start(GTK_BOX(parent), widget, expand, expand, 0);
-}
-
-static GtkWidget *text(const char *label, const char *style) {
-    auto *item = named(gtk_label_new(label), style);
-    gtk_label_set_xalign(GTK_LABEL(item), 0);
-    gtk_label_set_line_wrap(GTK_LABEL(item), true);
-    return item;
-}
-
-static void show_page(Event target) {
-    if (target < Library || target > App) return;
-    for (int i = Library; i <= App; ++i) {
-        auto style = gtk_widget_get_style_context(headers[i]);
-        if (i == target) gtk_style_context_add_class(style, "active");
-        else gtk_style_context_remove_class(style, "active");
-    }
-    gtk_entry_set_text(GTK_ENTRY(address), urls[target]);
-    gtk_stack_set_visible_child(GTK_STACK(stack), pages[target]);
-}
-
-static GtkWidget *route(const char *title, Event event, const char *style) {
-    auto *item = named(gtk_button_new_with_label(title), style);
-    g_signal_connect(item, "clicked", G_CALLBACK(+[](GtkButton *, gpointer data) {
-        show_page(dispatch(Event(GPOINTER_TO_INT(data))));
-    }), GINT_TO_POINTER(int(event)));
-    return item;
-}
-
-static void reply(const string &json) {
-    string script = "window.onStrataResult(" + json + ")";
-    webkit_web_view_evaluate_javascript(WEBKIT_WEB_VIEW(pages[App]), script.c_str(), -1,
+static void send(Byte id, const string &object) {
+    string script = "window.onStrataResult(" + object + ")";
+    webkit_web_view_evaluate_javascript(WEBKIT_WEB_VIEW(pages[id]), script.c_str(), -1,
                                         nullptr, nullptr, nullptr, nullptr, nullptr);
 }
 
+static void error(Byte id, const string &message) {
+    // All errors are fixed strings from the trusted desktop, never page text.
+    if (message.find_first_of("\"\\\n\r") != string::npos) g_error("Invalid error text");
+    send(id, "{code:1,error:\"" + message + "\"}");
+}
+
 static void done(GObject *, GAsyncResult *response, gpointer) {
-    Result *result = static_cast<Result *>(g_task_propagate_pointer(G_TASK(response), nullptr));
-    busy = false;
-    if (dispatch(Finish) != Finish) g_error("Unexpected completion");
-    gtk_widget_set_sensitive(tabs, true);
+    Result *out = static_cast<Result *>(g_task_propagate_pointer(G_TASK(response), nullptr));
+    result = std::move(*out);
+    delete out;
+    Byte owner = worker;
+    worker = 0;
+    if (!dispatch(result.code == 0 ? Finish : Failure, owner)) g_error("Unexpected completion");
+    result = {};
     if (closing) gtk_widget_destroy(window);
-    else if (result->code < 0) reply(R"({code:1,error:"Run failed. Check the runtime and Linux sandbox."})");
-    else reply("{code:" + std::to_string(result->code) + ",output:\"" + result->data + "\"}");
-    delete result;
+}
+
+static void run(Byte id) {
+    if (worker || request.empty()) g_error("Unexpected launch");
+    worker = id;
+    cancelled = false;
+    GTask *task = g_task_new(nullptr, nullptr, done, nullptr);
+    g_task_set_task_data(task, g_strdup(request.c_str()), g_free);
+    request.clear();
+    g_task_run_in_thread(task, +[](GTask *t, gpointer, gpointer data, GCancellable *) {
+        g_task_return_pointer(t, new Result(calculate(static_cast<char *>(data), cancelled)), nullptr);
+    });
+    g_object_unref(task);
 }
 
 static void decision(GtkDialog *dialog, gint response, gpointer) {
     gtk_widget_destroy(GTK_WIDGET(dialog));
     prompt = nullptr;
-    if (dispatch(response == GTK_RESPONSE_ACCEPT ? Allow : Deny) != Allow) {
-        request.clear();
-        reply(R"({code:1,error:"CPU access denied."})");
-        return;
-    }
-    busy = true;
-    gtk_widget_set_sensitive(tabs, false);
-    GTask *task = g_task_new(nullptr, nullptr, done, nullptr);
-    g_task_set_task_data(task, g_strdup(request.c_str()), g_free);
+    Byte id = pending;
+    pending = 0;
+    if (!dispatch(response == Once || response == Session ? Byte(response) : Byte(Deny), id))
+        g_error("Unexpected dialog response");
     request.clear();
-    g_task_run_in_thread(task, +[](GTask *t, gpointer, gpointer data, GCancellable *) {
-        g_task_return_pointer(t, new Result(calculate(static_cast<char *>(data))), nullptr);
-    });
-    g_object_unref(task);
 }
 
-static void submit(WebKitUserContentManager *, WebKitJavascriptResult *message, gpointer) {
-    JSCValue *value = webkit_javascript_result_get_js_value(message);
-    if (closing || busy || prompt || !jsc_value_is_string(value)) return;
-    GBytes *bytes = jsc_value_to_string_as_bytes(value);
-    gsize size = 0;
-    auto data = static_cast<const char *>(g_bytes_get_data(bytes, &size));
-    bool valid = size && size <= 1024 && !memchr(data, 0, size);
-    if (valid) request.assign(data, size);
-    g_bytes_unref(bytes);
-    if (!valid || dispatch(Ask) != Ask) {
-        reply(R"({code:1,error:"Invalid or inactive request."})");
-        return;
-    }
-    prompt = named(gtk_message_dialog_new(GTK_WINDOW(window),
+static void ask(Byte id, Frame &frame) {
+    pending = id;
+    prompt = gtk_message_dialog_new(GTK_WINDOW(window),
         GtkDialogFlags(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT), GTK_MESSAGE_QUESTION,
-        GTK_BUTTONS_NONE, "Allow Pore Volume to use the CPU once?"), "consent");
-    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(prompt),
-        "Run one calculation with the Linux sandbox. Only use trusted apps. "
-        "Files and network access are restricted. This choice will not be saved.");
-    gtk_dialog_add_button(GTK_DIALOG(prompt), "Cancel", GTK_RESPONSE_CANCEL);
-    named(gtk_dialog_add_button(GTK_DIALOG(prompt), "Allow once", GTK_RESPONSE_ACCEPT), "install");
+        GTK_BUTTONS_NONE, "%s", frame.text().c_str());
+    gtk_widget_set_name(prompt, "consent");
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(prompt), "%s", frame.text().c_str());
+    gtk_dialog_add_button(GTK_DIALOG(prompt), frame.text().c_str(), GTK_RESPONSE_CANCEL);
+    auto *once = gtk_dialog_add_button(GTK_DIALOG(prompt), frame.text().c_str(), Once);
+    gtk_widget_set_name(once, "install");
+    gtk_dialog_add_button(GTK_DIALOG(prompt), frame.text().c_str(), Session);
     gtk_dialog_set_default_response(GTK_DIALOG(prompt), GTK_RESPONSE_CANCEL);
     g_signal_connect(prompt, "response", G_CALLBACK(decision), nullptr);
     gtk_widget_show_all(prompt);
+}
+
+static void submit(WebKitUserContentManager *sender, WebKitJavascriptResult *message, gpointer data) {
+    Byte id = GPOINTER_TO_UINT(data);
+    if (closing || !pages[id] || sender != webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(pages[id])))
+        return;
+    JSCValue *value = webkit_javascript_result_get_js_value(message);
+    if (pending || !jsc_value_is_string(value)) return;
+    GBytes *bytes = jsc_value_to_string_as_bytes(value);
+    gsize size = 0;
+    auto text = static_cast<const char *>(g_bytes_get_data(bytes, &size));
+    bool valid = size && size <= 1024 && !memchr(text, 0, size);
+    if (valid) request.assign(text, size);
+    g_bytes_unref(bytes);
+    if (!valid || !dispatch(Submit, id)) error(id, "Invalid or inactive request.");
+    if (!pending) request.clear();
 }
 
 static gboolean policy(WebKitWebView *, WebKitPolicyDecision *decision, WebKitPolicyDecisionType kind, gpointer) {
@@ -137,51 +105,74 @@ static gboolean policy(WebKitWebView *, WebKitPolicyDecision *decision, WebKitPo
     return TRUE;
 }
 
-static GtkWidget *web(const char *file, bool app) {
+static void create(Byte id, Byte page) {
+    if (!id || pages[id] || (page != App && page != Kit)) g_error("Invalid page binding");
+    const char *file = page == App ? "examples/pore-volume/index.html" : "build/ui/index.html";
     gchar *html = nullptr;
     if (!g_file_get_contents(file, &html, nullptr, nullptr)) g_error("Missing %s", file);
     auto *view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW, "is-ephemeral", TRUE, nullptr));
     g_signal_connect(view, "decide-policy", G_CALLBACK(policy), nullptr);
-    if (app) {
+    if (page == App) {
         auto manager = webkit_web_view_get_user_content_manager(view);
-        g_signal_connect(manager, "script-message-received::strata", G_CALLBACK(submit), nullptr);
+        g_signal_connect(manager, "script-message-received::strata", G_CALLBACK(submit), GUINT_TO_POINTER(id));
         if (!webkit_user_content_manager_register_script_message_handler(manager, "strata"))
             g_error("Cannot register the local app");
     }
+    pages[id] = GTK_WIDGET(view);
+    gtk_stack_add_named(GTK_STACK(stack), pages[id], std::to_string(id).c_str());
+    gtk_widget_show(pages[id]);
     webkit_web_view_load_html(view, html, nullptr);
     g_free(html);
-    return GTK_WIDGET(view);
 }
 
-static GtkWidget *library() {
-    auto *body = named(gtk_box_new(GTK_ORIENTATION_VERTICAL, 16), "library");
-    auto *column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
-    gtk_widget_set_margin_start(column, 48);
-    gtk_widget_set_margin_end(column, 48);
-    gtk_widget_set_margin_top(column, 32);
-    add(body, column);
-    add(column, text("App library", "headline"));
-    add(column, text("Native preview  ·  Rattle controller and GTK  ·  Bundled pages only", "hint"));
-    add(column, text("AVAILABLE IN THIS WINDOW", "section"));
-    for (auto item : {App, Kit}) {
-        auto *row = named(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16), "card");
-        auto *badge = text(item == App ? "PV" : "UI", "badge");
-        gtk_widget_set_size_request(badge, 52, 52);
-        gtk_label_set_xalign(GTK_LABEL(badge), .5);
-        add(row, badge);
-        auto *info = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-        add(info, text(titles[item], "name"));
-        add(info, text(item == App ? "Bundled Rattle app   ·   CPU access on request" :
-                                     "Palette, typography and interactive controls", "hint"));
-        add(row, info, true);
-        auto *button = route("Open", item, "install");
-        gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
-        string label = string("Open ") + titles[item];
-        atk_object_set_name(gtk_widget_get_accessible(button), label.c_str());
-        add(row, button);
-        add(column, row);
+static bool dispatch(Byte event, Byte slot) {
+    const Byte input[] = {event, slot};
+    if (event && !g_output_stream_write_all(g_subprocess_get_stdin_pipe(controller),
+                                             input, sizeof input, nullptr, nullptr, nullptr))
+        g_error("The desktop controller stopped responding");
+    Frame frame;
+    bool accepted = true;
+    for (Byte op = frame.next(); op != EndFrame; op = frame.next()) {
+        if (op <= Caption) { widget(op, frame); continue; }
+        if (op == Reject) { accepted = false; continue; }
+        Byte id = frame.next();
+        if (id >= G_N_ELEMENTS(pages) || (op != CreatePage && !pages[id])) g_error("Invalid view reference");
+        switch (op) {
+        case ShowPage: gtk_stack_set_visible_child(GTK_STACK(stack), pages[id]); break;
+        case Prompt: ask(id, frame); break;
+        case CreatePage: create(id, frame.next()); break;
+        case DestroyPage: {
+            auto *old = pages[id];
+            pages[id] = nullptr;
+            gtk_widget_destroy(old);
+            break;
+        }
+        case Launch: run(id); break;
+        case CancelJob:
+            if (id != worker) g_error("Unexpected stop request");
+            cancelled = true;
+            break;
+        case Deliver:
+            if (result.code < 0) error(id, "Run failed. Check the runtime and Linux sandbox.");
+            else send(id, "{code:" + std::to_string(result.code) + ",output:\"" + result.data + "\"}");
+            break;
+        case ShowError: error(id, frame.text()); break;
+        default: g_error("Unknown controller action");
+        }
     }
-    return body;
+    if (parents.size() != 1 || frame.pos != frame.used) g_error("Invalid display frame");
+    return accepted;
+}
+
+static gboolean shortcut(GtkWidget *, GdkEventKey *key, gpointer) {
+    if (pending || !(key->state & GDK_CONTROL_MASK)) return FALSE;
+    switch (gdk_keyval_to_lower(key->keyval)) {
+    case GDK_KEY_t: return dispatch(Select, 0);
+    case GDK_KEY_w: return dispatch(CloseActive, 0);
+    case GDK_KEY_ISO_Left_Tab:
+    case GDK_KEY_Tab: return dispatch((key->state & GDK_SHIFT_MASK) ? Back : Next, 0);
+    default: return FALSE;
+    }
 }
 
 static void start() {
@@ -193,49 +184,26 @@ static void start() {
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(css), 600);
     g_object_unref(css);
     window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(window), "Strata Browser · Native preview");
-    gtk_window_set_default_size(GTK_WINDOW(window), 1100, 800);
+    gtk_window_set_default_size(GTK_WINDOW(window), 1150, 800);
     gtk_window_set_icon_from_file(GTK_WINDOW(window), "assets/strata.svg", nullptr);
     auto *layout = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_container_add(GTK_CONTAINER(window), layout);
-    tabs = named(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6), "tabs");
-    add(layout, tabs);
-    auto *icon = gdk_pixbuf_new_from_file_at_scale("assets/strata.svg", 28, 28, true, nullptr);
-    add(tabs, named(gtk_image_new_from_pixbuf(icon), "brand"));
-    g_object_unref(icon);
-    auto *bar = named(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12), "toolbar");
-    add(layout, bar);
-    address = gtk_entry_new();
-    gtk_editable_set_editable(GTK_EDITABLE(address), FALSE);
-    gtk_entry_set_icon_from_icon_name(GTK_ENTRY(address), GTK_ENTRY_ICON_PRIMARY, "computer-symbolic");
-    atk_object_set_name(gtk_widget_get_accessible(address), "App address");
-    add(bar, address, true);
-    add(bar, text("Native preview", "hint"));
-    stack = gtk_stack_new();
-    add(layout, stack, true);
-    pages[Library] = library();
-    pages[Kit] = web("build/ui/index.html", false);
-    pages[App] = web("examples/pore-volume/index.html", true);
-    for (auto page : {Library, App, Kit}) {
-        auto *header = headers[page] = named(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0), "header");
-        auto *button = buttons[page] = route(titles[page], page, "select");
-        gtk_widget_set_size_request(button, 150, -1);
-        add(header, button);
-        add(tabs, header);
-        gtk_stack_add_named(GTK_STACK(stack), pages[page], urls[page]);
-    }
+    parents.push_back(layout);
+    gtk_widget_show(layout);
+    g_signal_connect(window, "key-press-event", G_CALLBACK(shortcut), nullptr);
     g_signal_connect(window, "delete-event", G_CALLBACK(+[](GtkWidget *, GdkEvent *, gpointer) -> gboolean {
-        if (!busy) return FALSE;
+        if (!worker) return FALSE;
         closing = true;
         gtk_widget_hide(window);
+        dispatch(Stop, 0);
         return TRUE;
     }), nullptr);
     g_signal_connect(window, "destroy", G_CALLBACK(+[](GtkWidget *, gpointer) {
-        if (dispatch(Quit) != Quit) g_error("Shutdown rejected");
+        dispatch(Quit, 0);
         gtk_main_quit();
     }), nullptr);
-    gtk_widget_show_all(window);
-    show_page(dispatch(Start));
+    dispatch(Start, 0);
+    gtk_widget_show(window);
 }
 
 static int shutdown_controller() {

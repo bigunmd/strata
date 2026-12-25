@@ -1,0 +1,151 @@
+// Generic GTK primitives for the Rattle display list. No app or tab policy.
+#pragma once
+#include <gtk/gtk.h>
+#include <gio/gunixinputstream.h>
+#include <poll.h>
+#include <string>
+#include <vector>
+
+namespace desktop {
+using std::string;
+using Byte = unsigned char;
+// Wire operations emitted by desktop/src/view.rt.
+enum Operation : Byte {
+    EndFrame = 0, Row = 1, Column = 2, EndBox = 3, Label = 4, Button = 5,
+    Visible = 6, Enabled = 7, Brand = 8, Address = 9, WindowTitle = 10,
+    Stack = 11, Active = 12, Caption = 13, ShowPage = 14, Prompt = 15,
+    CreatePage = 16, DestroyPage = 17, Launch = 18, CancelJob = 19,
+    Deliver = 20, ShowError = 21, Reject = 22
+};
+static GSubprocess *controller;
+static GtkWidget *window, *stack, *prompt, *pages[6], *widgets[32];
+static std::vector<GtkWidget *> parents;
+static bool dispatch(Byte event, Byte slot);
+
+// The trusted controller writes a bounded stream. Never wait indefinitely on GTK.
+struct Frame {
+    int fd = g_unix_input_stream_get_fd(G_UNIX_INPUT_STREAM(g_subprocess_get_stdout_pipe(controller)));
+    gint64 deadline = g_get_monotonic_time() + G_TIME_SPAN_SECOND;
+    Byte buffer[4096];
+    int pos = 0, used = 0, left = 8192;
+    Byte next() {
+        if (--left < 0) g_error("Oversized display list");
+        if (pos == used) {
+            pollfd pipe{fd, POLLIN, 0};
+            int ms = int((deadline - g_get_monotonic_time()) / 1000);
+            if (ms < 0 || poll(&pipe, 1, ms) <= 0 || (used = read(fd, buffer, sizeof buffer)) <= 0)
+                g_error("No reply from the Rattle controller");
+            pos = 0;
+        }
+        return buffer[pos++];
+    }
+    string text() {
+        string value;
+        while (Byte c = next()) value += char(c);
+        if (!g_utf8_validate(value.c_str(), -1, nullptr)) g_error("Invalid display text");
+        return value;
+    }
+};
+
+static GtkWidget *identify(GtkWidget *w, Byte id, const string &style) {
+    if (id >= G_N_ELEMENTS(widgets) || (id && widgets[id])) g_error("Invalid widget ID");
+    if (id) widgets[id] = w;
+    gtk_widget_set_name(w, style.c_str());
+    return w;
+}
+
+static void append(GtkWidget *child, bool grow = false) {
+    if (parents.empty()) g_error("Missing parent");
+    GtkWidget *parent = parents.back();
+    if (parent == stack) {
+        pages[0] = child;
+        gtk_stack_add_named(GTK_STACK(stack), child, "home");
+    } else {
+        gtk_box_pack_start(GTK_BOX(parent), child, grow, grow, 0);
+    }
+    gtk_widget_show(child);
+}
+
+static void click(GtkButton *, gpointer data) {
+    auto binding = GPOINTER_TO_UINT(data);
+    dispatch(binding >> 8, binding & 255);
+}
+
+static void widget(Byte op, Frame &frame) {
+    if (op == EndBox) {
+        if (parents.size() < 2) g_error("Unbalanced display list");
+        parents.pop_back();
+        return;
+    }
+    if (op == Brand) {
+        auto *icon = gdk_pixbuf_new_from_file_at_scale("assets/strata.svg", 28, 28, true, nullptr);
+        if (!icon) g_error("Missing Strata icon");
+        append(identify(gtk_image_new_from_pixbuf(icon), 0, "brand"));
+        g_object_unref(icon);
+        return;
+    }
+    if (op == WindowTitle) {
+        gtk_window_set_title(GTK_WINDOW(window), frame.text().c_str());
+        return;
+    }
+    if (op == Stack) {
+        stack = gtk_stack_new();
+        append(stack, true);
+        parents.push_back(stack);
+        return;
+    }
+    Byte id = frame.next();
+    if (op == Row || op == Column) {
+        int gap = frame.next();
+        bool grow = frame.next();
+        auto *box = gtk_box_new(op == Row ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL, gap);
+        append(identify(box, id, frame.text()), grow);
+        parents.push_back(box);
+    } else if (op == Label) {
+        bool grow = frame.next();
+        string style = frame.text();
+        auto *label = identify(gtk_label_new(frame.text().c_str()), id, style);
+        gtk_label_set_xalign(GTK_LABEL(label), style == "badge" ? .5 : 0);
+        gtk_label_set_line_wrap(GTK_LABEL(label), true);
+        append(label, grow);
+    } else if (op == Button) {
+        unsigned event = frame.next(), slot = frame.next();
+        string style = frame.text(), title = frame.text();
+        GtkWidget *item;
+        if (style == "close" || style == "plus") {
+            item = gtk_button_new_from_icon_name(style == "close" ? "window-close-symbolic" : "list-add-symbolic",
+                                                GTK_ICON_SIZE_MENU);
+            if (slot) title += " " + std::to_string(slot);
+            atk_object_set_name(gtk_widget_get_accessible(item), title.c_str());
+            gtk_widget_set_tooltip_text(item, title.c_str());
+        } else {
+            item = gtk_button_new_with_label(title.c_str());
+        }
+        gtk_widget_set_valign(item, GTK_ALIGN_CENTER);
+        g_signal_connect(item, "clicked", G_CALLBACK(click), GUINT_TO_POINTER((event << 8) | slot));
+        append(identify(item, id, style));
+    } else if (op == Address) {
+        auto *entry = identify(gtk_entry_new(), id, "location");
+        gtk_editable_set_editable(GTK_EDITABLE(entry), FALSE);
+        gtk_entry_set_icon_from_icon_name(GTK_ENTRY(entry), GTK_ENTRY_ICON_PRIMARY, "computer-symbolic");
+        atk_object_set_name(gtk_widget_get_accessible(entry), frame.text().c_str());
+        append(entry, true);
+    } else {
+        if (id >= G_N_ELEMENTS(widgets) || !widgets[id]) g_error("Missing widget");
+        auto *w = widgets[id];
+        if (op == Visible) gtk_widget_set_visible(w, frame.next());
+        else if (op == Enabled) gtk_widget_set_sensitive(w, frame.next());
+        else if (op == Active) {
+            auto style = gtk_widget_get_style_context(w);
+            if (frame.next()) gtk_style_context_add_class(style, "active");
+            else gtk_style_context_remove_class(style, "active");
+        } else if (op == Caption) {
+            string title = frame.text();
+            if (auto number = frame.next()) title += "  " + std::to_string(number);
+            if (GTK_IS_ENTRY(w)) gtk_entry_set_text(GTK_ENTRY(w), title.c_str());
+            else if (GTK_IS_BUTTON(w)) gtk_button_set_label(GTK_BUTTON(w), title.c_str());
+            else gtk_label_set_text(GTK_LABEL(w), title.c_str());
+        } else g_error("Unknown display command");
+    }
+}
+}

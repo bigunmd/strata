@@ -121,11 +121,11 @@ native: all $(BIN)/strata-desktop $(BIN)/strata-gtk
 browser-native: native
 	$(BIN)/strata-gtk
 
-$(BIN)/strata-desktop: desktop/src/main.rt $(COMMON)
+$(BIN)/strata-desktop: $(wildcard desktop/src/*.rt) $(COMMON)
 	bash scripts/build.sh desktop strata-desktop
 
 GTK_FLAGS = -std=c++20 -Wall -Wextra -Werror -O2 $$(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 gio-unix-2.0)
-$(BIN)/strata-gtk: desktop/gtk.cpp desktop/runner.hpp
+$(BIN)/strata-gtk: desktop/gtk.cpp desktop/display.hpp desktop/runner.hpp
 	@mkdir -p $(@D)
 	$(CXX) $< $(GTK_FLAGS) -o $@.tmp
 	mv $@.tmp $@
@@ -136,7 +136,7 @@ test-native: native $(BIN)/desktop-test
 	G_DEBUG=fatal-warnings GSETTINGS_BACKEND=memory GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
 	    WEBKIT_DISABLE_COMPOSITING_MODE=1 xvfb-run -a timeout 25 $(BIN)/desktop-test
 
-$(BIN)/desktop-test: tests/desktop.cpp desktop/gtk.cpp desktop/runner.hpp
+$(BIN)/desktop-test: tests/desktop.cpp desktop/gtk.cpp desktop/display.hpp desktop/runner.hpp
 	$(CXX) $< $(GTK_FLAGS) -o $@
 
 

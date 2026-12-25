@@ -1,0 +1,259 @@
+//! Widget tree and later patches. Each frame ends in zero. Only this module
+//! chooses composition, labels, click targets, visibility and button states.
+use crate::{Model, APP, KIT, SELECT, CLOSE, REVOKE, RETURN, STOP, FAILURE, LIMIT};
+
+const ADDRESS: u8 = 2;
+const ACCESS: u8 = 3;
+const REVOKE_BUTTON: u8 = 4;
+const TASK: u8 = 5;
+const STOP_BUTTON: u8 = 6;
+const OPEN_APP: u8 = 7;
+const OPEN_KIT: u8 = 8;
+const INFO: u8 = 9;
+const HEADER: u8 = 10;
+const TITLE: u8 = 20;
+const STATUS: u8 = 30;
+
+#[unconfined]
+fn byte(value: u8) {
+    core::put_byte(value);
+}
+
+#[unconfined]
+fn text<const N: usize>(value: &[u8; N]) {
+    let mut i = 0usize;
+    while i < N {
+        byte(value[i]);
+        i += 1;
+    }
+    byte(0);
+}
+
+#[unconfined]
+fn pair(op: u8, id: u8) {
+    byte(op);
+    byte(id);
+}
+
+#[unconfined]
+fn row(id: u8, gap: u8, grow: bool) {
+    pair(1, id);
+    byte(gap);
+    byte(if grow { 1 } else { 0 });
+}
+
+#[unconfined]
+fn column(gap: u8, grow: bool) {
+    pair(2, 0);
+    byte(gap);
+    byte(if grow { 1 } else { 0 });
+}
+
+#[unconfined]
+fn end() { byte(3); }
+
+#[unconfined]
+fn label(id: u8, grow: bool) {
+    pair(4, id);
+    byte(if grow { 1 } else { 0 });
+}
+
+#[unconfined]
+fn button(id: u8, action: u8, slot: u8) {
+    pair(5, id);
+    pair(action, slot);
+}
+
+#[unconfined]
+fn visible(id: u8, show: bool) {
+    pair(6, id);
+    byte(if show { 1 } else { 0 });
+}
+
+#[unconfined]
+fn enabled(id: u8, on: bool) {
+    pair(7, id);
+    byte(if on { 1 } else { 0 });
+}
+
+#[unconfined]
+fn rail() {
+    row(0, 4, false); text(b"tabs");
+    byte(8);
+    let mut i = 0u8;
+    while i < LIMIT {
+        row(HEADER + i, 0, false); text(b"header");
+        button(TITLE + i, SELECT, i); text(b"select"); text(b"App library");
+        if i > 0 {
+            button(0, CLOSE, i); text(b"close"); text(b"Close tab");
+        }
+        end();
+        i += 1;
+    }
+    button(0, SELECT, 0); text(b"plus"); text(b"Open app library");
+    end();
+    row(0, 10, false); text(b"toolbar");
+    pair(9, ADDRESS); text(b"App address");
+    label(ACCESS, false); text(b"hint"); text(b"Native preview");
+    button(REVOKE_BUTTON, REVOKE, 0); text(b"revoke"); text(b"Revoke CPU");
+    end();
+    row(TASK, 12, false); text(b"manager");
+    label(STATUS, true); text(b"state"); text(b"Native task");
+    button(0, RETURN, 0); text(b"action"); text(b"View task");
+    button(STOP_BUTTON, STOP, 0); text(b"stop"); text(b"Stop");
+    end();
+}
+
+#[unconfined]
+fn card(page: u8) {
+    row(0, 16, false); text(b"card");
+    label(0, false); text(b"badge");
+    if page == APP { text(b"PV"); } else { text(b"UI"); }
+    column(4, true); text(b"info");
+    label(0, false); text(b"name");
+    if page == APP { text(b"Pore Volume"); } else { text(b"UI kit"); }
+    label(0, false); text(b"hint");
+    if page == APP {
+        text(b"Bundled Rattle app  /  CPU access on request");
+    } else {
+        text(b"Palette, typography and interactive controls");
+    }
+    end();
+    let button_id = if page == APP { OPEN_APP } else { OPEN_KIT };
+    button(button_id, page, 0); text(b"install"); text(b"Open");
+    end();
+}
+
+#[unconfined]
+pub fn layout() {
+    byte(10); text(b"Strata Browser - Native preview");
+    rail();
+    byte(11);
+    column(16, true); text(b"library");
+    column(16, false); text(b"catalog");
+    label(0, false); text(b"headline"); text(b"App library");
+    label(INFO, false); text(b"hint"); text(b"Choose an app to open in a new tab.");
+    label(0, false); text(b"section"); text(b"BUNDLED APPS");
+    card(APP);
+    card(KIT);
+    end();
+    end();
+    end();
+}
+
+#[unconfined]
+fn tabs(m: &Model) {
+    let mut i = 0u8;
+    while i < LIMIT {
+        let shown = crate::live(m, i);
+        visible(HEADER + i, shown);
+        if shown {
+            pair(12, HEADER + i);
+            byte(if m.active == i { 1 } else { 0 });
+            if i != 0 {
+                pair(13, TITLE + i);
+                if m.page[i as usize] == APP { text(b"Pore Volume"); } else { text(b"UI kit"); }
+                byte(i);
+            }
+        }
+        i += 1;
+    }
+}
+
+#[unconfined]
+fn toolbar(m: &Model) {
+    let page = m.page[m.active as usize];
+    pair(13, ADDRESS);
+    if page == APP {
+        text(b"strata://pore-volume");
+    } else if page == KIT {
+        text(b"strata://ui-kit");
+    } else {
+        text(b"strata://library");
+    }
+    byte(0);
+    let allowed = m.grant[m.active as usize] != 0;
+    visible(REVOKE_BUTTON, allowed);
+    pair(13, ACCESS);
+    if allowed {
+        text(b"CPU allowed for this tab");
+    } else if page == APP {
+        text(b"CPU: ask each time");
+    } else {
+        text(b"Native preview");
+    }
+    byte(0);
+}
+
+#[unconfined]
+fn task(m: &Model) {
+    visible(TASK, m.running != 0 || m.detached != 0);
+    visible(STOP_BUTTON, m.running != 0);
+    enabled(STOP_BUTTON, !m.stopping);
+    pair(13, STATUS);
+    if m.stopping {
+        text(b"Stopping CPU task for tab");
+    } else if m.running != 0 {
+        text(b"Running on CPU for tab");
+    } else if m.outcome == STOP {
+        text(b"Task stopped in tab");
+    } else if m.outcome == FAILURE {
+        text(b"Task failed in tab");
+    } else {
+        text(b"Result ready in tab");
+    }
+    byte(if m.detached != 0 { m.detached } else { m.running });
+}
+
+#[unconfined]
+pub fn draw(m: &Model) {
+    tabs(m);
+    toolbar(m);
+    task(m);
+    let room = crate::free_slot(m) != 0;
+    enabled(OPEN_APP, room);
+    enabled(OPEN_KIT, room);
+    pair(13, INFO);
+    if room {
+        text(b"Open an app in a new tab. Each tab has its own native access.");
+    } else {
+        text(b"Tab limit reached. Close a tab to open another app.");
+    }
+    byte(0);
+    pair(14, m.active);
+    byte(0);
+}
+
+#[unconfined]
+pub fn prompt(slot: u8) {
+    pair(15, slot);
+    text(b"Allow Pore Volume to use the CPU?");
+    text(b"Use trusted apps only. The Linux sandbox restricts files and network access. Closing the tab clears access.");
+    text(b"Cancel");
+    text(b"Allow once");
+    text(b"Until tab closes");
+}
+
+#[unconfined]
+pub fn create(slot: u8, page: u8) { pair(16, slot); byte(page); }
+
+#[unconfined]
+pub fn destroy(slot: u8) { pair(17, slot); }
+
+#[unconfined]
+pub fn run(slot: u8) { pair(18, slot); }
+
+#[unconfined]
+pub fn stop(slot: u8) { pair(19, slot); }
+
+#[unconfined]
+pub fn result(slot: u8) { pair(20, slot); }
+
+#[unconfined]
+pub fn error<const N: usize>(slot: u8, message: &[u8; N]) {
+    pair(21, slot);
+    text(message);
+}
+
+#[unconfined]
+pub fn reject() { pair(22, 0); }
