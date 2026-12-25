@@ -28,6 +28,10 @@ The host displays `verified.svg` only after checking a package. Show the verifie
 
 Pair CPU and GPU labels with a lock (`locked`), check (`granted` for a tab), clock (`once` for one action) or star (`saved` across restarts). Provide a focusable control with a descriptive accessible name. Show the scope and any revoke action when opened. Omit capabilities the app does not request.
 
+## Task and storage surfaces
+
+The native task tab uses compact rows with stable column widths, text states, a progress bar and separate View and Stop controls. Use the folder action on signed cards to keep file paths and secondary controls out of the library overview.
+
 ## Maintain it
 
 Edit `tokens.css` for semantic colors, Lato with a local sans serif fallback, the 13/15/19/30 px type scale, spacing and radii. Keep existing token meanings stable within v1. Use a new directory for breaking changes. `web.css` defines opt-in web components. `gtk.css.in` styles the tab rail, toolbar, library, task manager and consent surfaces. The AWK compiler substitutes the same tokens into the shield SVG and GTK 3 CSS and rejects missing names.

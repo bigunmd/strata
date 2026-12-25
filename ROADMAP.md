@@ -59,8 +59,10 @@ The [Python host](host/launcher.py) verifies the package. Both desktop paths use
 - [x] Build the native window layout and updates in the [Rattle view](desktop/src/view.rt). GTK renders its widget tree and WebKit renders app pages.
 - [x] Move tab identity, job ownership, cancellation and scoped CPU grants into the [Rattle controller](desktop/src/main.rt). [Exercise duplicate tabs](tests/desktop.cpp), return after close, revocation, stop, retry and window shutdown without Python.
 - [x] Show signature and CPU/GPU indicators from the [Rattle view](desktop/src/view.rt). [Remember access across restarts](tests/desktop.cpp), revoke across tabs and [clear it on update or recovery](tests/native_library.hpp).
-- [ ] Replay the remaining [signed app tab scenarios](examples/pressure-lab/tests/browser_tabs.py) on both hosts, including removal, reinstall and file imports.
+- [x] Open [Task Manager](docs/desktop.md#task-manager) as a native tab. [Test](tests/native_lab.hpp) live progress, background return, Stop and retry from the table.
+- [x] [Manage app storage](docs/desktop.md#storage-and-files) without Python. [Test](tests/native_files.hpp) moves, offline errors, cache clearing, export and confirmed schema-based import.
+- [ ] Replay the remaining [signed app tab scenarios](examples/pressure-lab/tests/browser_tabs.py) on both hosts, including removal and reinstall.
 - [x] [Install and update one signed CPU app](docs/desktop.md#try-a-signed-app) per native profile. Exercise save, cache, recovery and [Rattle version checks](runtime/src/release.rt) with [two SDK releases](tests/native_library.hpp).
 - [x] Run [up to three pinned apps](docs/desktop.md#add-pressure-lab) in the native host. [Test](tests/native_lab.hpp) both v2 signatures, isolated saves, selective consent, Pressure Lab field agreement, cancellation and CUDA.
-- [ ] Extend native package management to HTTPS, publisher changes, schema migration and per-app file controls. Replay the full browser's tests before switching defaults.
+- [ ] Extend native package management to HTTPS, publisher changes and schema migration. Replay the full browser's tests before switching defaults.
 - [ ] Remove Python from the default browser launch. Track SDK tooling, tests and docs separately. Keep product work moving during migration.

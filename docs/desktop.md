@@ -1,6 +1,6 @@
 # Native desktop and UI kit
 
-The [Rattle desktop](../desktop/src/main.rt) runs up to three locally signed apps per profile, Pore Volume and the UI kit without Python or uv. It supports five independent tabs plus a pinned library and one native CPU or GPU job per window. Use `make browser` for HTTPS, key rotation and file management. That host still needs Python. Both paths require trusted apps.
+The [Rattle desktop](../desktop/src/main.rt) runs up to three locally signed apps per profile, Pore Volume and the UI kit without Python or uv. It supports five independent app tabs plus a pinned library, a Task Manager tab and one native CPU or GPU job per window. Use `make browser` for HTTPS, key rotation, removal and reinstallation. That host still needs Python. Both paths require trusted apps.
 
 ## Run on Linux x86-64
 
@@ -18,7 +18,13 @@ make browser-native
 3. Try again and choose **Allow once**. Expect **2058 L**. Run again to see a fresh prompt. Choose **Until tab closes** to reuse CPU access in that tab. Select the CPU check mark and **Revoke CPU** to clear it for future runs.
 4. Press **+** or **Ctrl+T** and open another copy. A 65 × 64 grid exceeds the app limit. The first copy keeps its own inputs, result and access. Use **Ctrl+Tab** and **Ctrl+Shift+Tab** to cycle. Use the tab's close button or **Ctrl+W** to close a copy.
 
-Closing a running tab clears its tab grant but keeps its original view reserved. **View task** brings it back, even after completion. Return before starting another task. **Stop** cancels the job. Closing the window cancels and reaps active work. Pore Volume usually finishes too quickly to click Stop. The [desktop test](../tests/desktop.cpp) covers the race and separately stops a longer child process.
+Closing a running tab clears its tab grant but keeps its original view reserved. **Task Manager → View** brings it back, even after completion. Return before starting another task. **Stop** cancels the job. Closing the window cancels and reaps active work. Pore Volume usually finishes too quickly to click Stop. The [desktop test](../tests/desktop.cpp) covers the race and separately stops a longer child process.
+
+## Task Manager
+
+Choose **☰ → Task Manager** or press **Ctrl+Shift+Esc**. This tab has its own slot. Closing it leaves the worker running. Select **Running** in the toolbar to reopen it. Use **☰ → App library** to switch back.
+
+Each row shows an app and tab number, mode, state, progress and elapsed wall time. The newest native launch appears first. **View** returns to the original tab while it is available. **Stop** cancels the current calculation and the rest of its queue. Strata shows a pulse until the app reports a valid fraction. A completed run shows 100%. The last ten launches stay in memory until the window closes. Web Workers do not appear here.
 
 ## Try a signed app
 
@@ -64,6 +70,18 @@ Use **Install** in each card and review the version, signing method, fingerprint
 
 In Pressure Lab choose **Compare available modes**. Skip new access for Web alone when no permissions are active. Select CPU for both native CPU solvers. Select GPU separately to include CUDA. Choose an access duration for the selected devices. Existing grants still apply if you skip new access. The shared NVIDIA driver has [additional limits](linux-sandbox.md) including no per-task VRAM quota. The [integration test](../tests/native_lab.hpp) exercises independent saves, invalid signatures, partial grants, field comparison, closing a tab during a job, stopping the queue and retrying on CUDA.
 
+## Storage and files
+
+In **App library** select the folder icon on a signed app. The panel shows logical bytes for the active package, save and cache. Hover for exact counts. The total excludes SQLite overhead and the recovery copy. **Open folder** uses Explorer on WSL when available. **Export save** writes just the current record to a new file. Existing files are never overwritten.
+
+Close all copies of that app before these operations. Return to any background job first.
+
+- **Clear cache** keeps the save. The app may regenerate previews.
+- **Import save** is available for apps with a signed [save schema](packages.md). Review an exported JSON file before replacing the save. Pressure Lab supports this. Square Lab exports plain text and does not declare an import schema.
+- **Change location** creates a private subfolder on the chosen local drive. **Use default** moves the two active records back under the profile. Package, recovery copy, trust and permissions remain in the profile. Keep the drive available. Reconnect it if reads fail. Strata does not silently create an empty replacement.
+
+The [storage adapter](../desktop/records.hpp) moves legacy inline records on first use and checks the app ID, publisher and per-location token on access. It uses SQLite rollback journals and attached databases for moves and version changes. Use a trusted Linux filesystem with private directories, working locks and durable writes. Windows mounts without Linux permissions may be refused. A crash can leave an unused folder. Storage API limits apply to the two records, not physical disk use.
+
 ## Compatibility and trust
 
 The [package adapter](../desktop/packages.cpp) accepts protocol 2, actions 1, optional SDK 1, up to eight CPU/GPU modes with one Linux x86-64 module each, a short ASCII title and embedded resources. Web Workers can use local blobs. A raw Ed25519 key only accepts v1. A v2 record pins the authority and an exact release certificate. Both Ed25519 and [ML-DSA-65](https://docs.openssl.org/3.5/man7/EVP_SIGNATURE-ML-DSA/) must verify the certificate and the package. There is no key enrollment, generation transition or HTTPS fetch in the preview. Updates with a changed save schema are refused. Apps validate their own records.
@@ -79,7 +97,7 @@ Continue migrating browser behavior to Rattle in small steps. The [stage 0 compi
 - The [Rattle view](../desktop/src/view.rt) builds the tab strip, toolbar, library cards, task controls and consent prompt. The [GTK adapter](../desktop/display.hpp) creates widgets and applies patches. GTK paints the window and WebKit paints each local page. Tab switches preserve the existing WebViews.
 - The [event adapter](../desktop/gtk.cpp) sends an action and slot over a private pipe. A library refresh also sends a fixed 163-byte record for the title, app ID, signature format, capability mask and remembered grants. The controller waits for a successful storage acknowledgement before applying a persistent change. The controller owns the active tab, job owner, pending request and grants. It rejects invalid transitions and replies with a zero-terminated display list limited to 8 KiB. Slots cannot be recycled while their worker still has a pending completion.
 - The [Linux runner](../desktop/runner.hpp) submits every declared mode in [frame 3](runtime.md#selection-frame-3) to the same runtime as the full browser. The returned row resolves to a verified temporary executable and the corresponding CPU or GPU profile. The WebKit page supplies bounded input. The GTK prompt supplies consent. No WebKit message supplies a grant, path or executable. The reference page has no native bridge.
-- Both hosts use the [same sandbox](../platform/linux-x86_64/isolate.cpp). The preview has no network navigation or separate task manager. Runtime decisions and Pore Volume get five seconds and 64 bytes of output. Packaged jobs get 120 seconds, 4 MiB of output, 1 MiB of diagnostics and up to 128 progress events.
+- Both hosts use the [same sandbox](../platform/linux-x86_64/isolate.cpp). The preview has no network navigation. Runtime decisions and Pore Volume get five seconds and 64 bytes of output. Packaged jobs get 120 seconds, 4 MiB of output, 1 MiB of diagnostics and up to 128 progress events.
 - The native path adds a C++ build and a controller process, and avoids the CPython environment, GI bindings and interpreter startup for each sandbox. GTK widgets, signals, subprocess I/O and lifetime handling still need an adapter. Keep the full host available until [migration tests](../ROADMAP.md) cover its features.
 
 ## Style source
